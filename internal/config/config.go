@@ -1,27 +1,106 @@
+// Package config загружает конфигурацию из окружения.
+//
+// Идиома Go: конфиг — обычная struct, заполняется один раз на старте
+// и передаётся в сервисы явно (никаких глобальных синглтонов).
 package config
 
 import (
+	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
+// Config — корневая конфигурация. Каждый сервис берёт нужный ему кусок.
 type Config struct {
-	Env             string
-	HTTPAddr        string
+	Env             string // dev | staging | prod
+	HTTPAddr        string // ":8080"
+	Postgres        Postgres
+	Redis           Redis
+	Kafka           Kafka
+	Telegram        Telegram
+	JWTSecret       string
 	ShutdownTimeout time.Duration
 }
 
-func Load() Config {
-	return Config{
+type Postgres struct {
+	DSN      string // postgres://user:pass@host:5432/db?sslmode=disable
+	MaxConns int32
+}
+
+type Redis struct {
+	Addr     string // "localhost:6379"
+	Password string
+	DB       int
+}
+
+type Kafka struct {
+	Brokers            []string
+	CompletionsTopic   string
+	NotificationsTopic string
+	ConsumerGroup      string
+}
+
+type Telegram struct {
+	BotToken string
+	// WebhookURL пуст => long polling (удобно в dev).
+	WebhookURL string
+}
+
+// Load читает окружение. Падает с понятной ошибкой, если обязательное
+// значение отсутствует — fail fast лучше, чем nil panic в рантайме.
+func Load() (Config, error) {
+	cfg := Config{
 		Env:             getStr("PULSE_ENV", "dev"),
 		HTTPAddr:        getStr("PULSE_HTTP_ADDR", ":8080"),
-		ShutdownTimeout: 10 * time.Second,
+		JWTSecret:       getStr("PULSE_JWT_SECRET", "dev-only-insecure-secret"),
+		ShutdownTimeout: getDur("PULES_SHUTDOWN_TIMEOUT", 10*time.Second),
+		Postgres: Postgres{
+			DSN:      getStr("PULSE_PG_DSN", "postgres://pulse:pulse@localhost:5432/pulse?sslmode=disable"),
+			MaxConns: int32(getInt("PULSE_PG_MAX_CONNS", 10)),
+		},
+		Redis: Redis{
+			Addr:     getStr("PULSE_REDDIS_ADDR", "localhost:6379"),
+			Password: getStr("PULSE_REDIS_PASSWORD", ""),
+			DB:       getInt("PULSE_REDIS_BD", 0),
+		},
+		Kafka: Kafka{
+			Brokers:            []string{getStr("PULSE_KAFKA_BROKER", "localhost:9092")},
+			CompletionsTopic:   getStr("PULSE_KAFKA_COMPLETIONS", "pulse.completions.v1"),
+			NotificationsTopic: getStr("PULSE_KAFKA_NOTIFICATIONS_TOPIC", "pulse.notifications.v1"),
+		},
+		Telegram: Telegram{
+			BotToken:   getStr("PULSE_TG_BOT_TOKEN", ""),
+			WebhookURL: getStr("PULSE_TG_WEBHOOK_URL", ""),
+		},
 	}
+	if cfg.Env == "prod" && cfg.JWTSecret == "dev-only-insecure-secret" {
+		return Config{}, fmt.Errorf("config: PULSE_JWT_SECRET mus be set in prod")
+	}
+	return cfg, nil
 }
 
 func getStr(key, def string) string {
 	if v, ok := os.LookupEnv(key); ok {
 		return v
+	}
+	return def
+}
+
+func getInt(key string, def int) int {
+	if v, ok := os.LookupEnv(key); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func getDur(key string, def time.Duration) time.Duration {
+	if v, ok := os.LookupEnv(key); ok {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
 	}
 	return def
 }

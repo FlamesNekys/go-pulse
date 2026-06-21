@@ -1,3 +1,4 @@
+// Command api — REST API сервис Pulse (за KrakenD-гейтвеем).
 package main
 
 import (
@@ -6,24 +7,29 @@ import (
 	"net/http"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
+	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
+	httpx "github.com/FlamesNekys/pulse-backend/internal/transport/http"
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		panic(err)
+	}
 	log := logger.New(cfg.Env)
 
 	// ctx отменится по Ctrl+C / SIGTERM — это и есть graceful shutdown.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok"}`))
-	})
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux}
+	mem := memory.New() // in-memory реализация всех портов
+	api := httpx.NewAPI(log, mem, mem, mem, mem, memory.NopPublisher{})
+
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 5 * time.Second}
 
 	go func() {
 		log.Info("api listening", "addr", cfg.HTTPAddr)
@@ -33,9 +39,10 @@ func main() {
 		}
 	}()
 
-	<-ctx.Done() // ждём сигнал
+	<-ctx.Done() // блокируемся, пока не придёт сигнал
 	log.Info("shutting down")
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	srv.Shutdown(shutdownCtx) // даём активным запросам доработать
+	_ = srv.Shutdown(shutdownCtx) // даём активным запросам доработать
 }

@@ -1,0 +1,114 @@
+openapi: 3.0.3
+info:
+  title: Pulse Go Backend API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8090/api
+    description: Через KrakenD gateway
+  - url: http://localhost:8080
+    description: Напрямую в pulse-api (dev)
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        '200': { description: ok }
+  /v1/habits:
+    get:
+      summary: Список активных привычек пользователя
+      operationId: listHabits
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Habit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      summary: Создать привычку
+      operationId: createHabit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateHabitRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Habit' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /v1/completions:
+    post:
+      summary: Отметить выполнение (идемпотентно по clientId)
+      operationId: checkIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckInRequest' }
+      responses:
+        '201': { description: Created }
+        '204': { description: Повтор (идемпотентность) }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      summary: Снять отметку
+      operationId: uncheck
+      parameters:
+        - { name: habitId, in: query, required: true, schema: { type: string } }
+        - { name: localDate, in: query, required: true, schema: { type: string, example: '2026-06-18' } }
+      responses:
+        '204': { description: Удалено }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Frequency:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [daily, weekly_n, custom_days] }
+        n: { type: integer }
+        daysMask: { type: integer }
+    Habit:
+      type: object
+      required: [id, title, frequency, targetCount, streak]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        emoji: { type: string }
+        color: { type: string }
+        frequency: { $ref: '#/components/schemas/Frequency' }
+        targetCount: { type: integer }
+        streak: { type: integer }
+    CreateHabitRequest:
+      type: object
+      required: [title, frequency]
+      properties:
+        title: { type: string, minLength: 1 }
+        frequency: { $ref: '#/components/schemas/Frequency' }
+        targetCount: { type: integer, default: 1 }
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    CheckInRequest:
+      type: object
+      required: [habitId, localDate, clientId]
+      properties:
+        habitId: { type: string }
+        localDate: { type: string, example: '2026-06-18' }
+        status: { type: string, enum: [done, partial, skipped], default: done }
+        value: { type: integer, default: 1 }
+        note: { type: string }
+        clientId: { type: string }
+  responses:
+    Unauthorized: { description: Неавторизован, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Не найдено, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Validation: { description: Ошибка валидации, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
