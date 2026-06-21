@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
 	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
+	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
 	httpx "github.com/FlamesNekys/pulse-backend/internal/transport/http"
 )
 
@@ -26,8 +28,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	pg, err := postgres.New(ctx, cfg.Postgres.DSN, cfg.Postgres.MaxConns)
+	if err != nil {
+		log.Error("postgres", "err", err)
+		os.Exit(1)
+	}
+	defer pg.Close()
+
 	mem := memory.New() // in-memory реализация всех портов
-	api := httpx.NewAPI(log, mem, mem, mem, mem, memory.NopPublisher{})
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), mem, mem, memory.NopPublisher{})
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 5 * time.Second}
 

@@ -1,0 +1,125 @@
+// Package postgres — адаптер хранилища поверх GORM (ORM).
+//
+// Схема описывается Go-моделями с тегами `gorm:"..."`, а таблицы создаются
+// и обновляются автоматически через db.AutoMigrate — без файлов миграций
+// (аналог `drizzle-kit push`). GORM использует pgx как драйвер под капотом.
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/FlamesNekys/pulse-backend/internal/domain"
+)
+
+// Store держит соединение GORM и предоставляет репозитории.
+type Store struct {
+	db *gorm.DB
+}
+
+// New открывает соединение, настраивает пул и прогоняет AutoMigrate.
+func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgres: open: %w", err)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("postgres: sql db: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(int(maxConns))
+	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
+
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := sqlDB.PingContext(pingCtx); err != nil {
+		return nil, fmt.Errorf("postgres: ping: %w", err)
+	}
+
+	// AutoMigrate создаёт/обновляет таблицы из моделей. Без SQL-файлов.
+	if err := db.AutoMigrate(&habitModel{}, &completionModel{}); err != nil {
+		return nil, fmt.Errorf("postgres: automigrate: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close закрывает пул соединений.
+func (s *Store) Close() {
+	if sqlDB, err := s.db.DB(); err != nil {
+		_ = sqlDB.Close()
+	}
+}
+
+func (s *Store) Habits() *HabitRepo           { return &HabitRepo{db: s.db} }
+func (s *Store) Completions() *CompletionRepo { return &CompletionRepo{db: s.db} }
+
+// --- GORM-модели (persistence) отдельно от доменных типов ---
+
+// habitModel — строка таблицы habits. Теги gorm задают ключи/индексы,
+// по которым AutoMigrate строит схему.
+type habitModel struct {
+	ID               string `gorm:"primaryKey"`
+	UserID           string `gorm:"index"`
+	Title            string
+	Emoji            string
+	Color            string
+	CategoryID       *string
+	FrequencyKind    string
+	FrequencyPayload string // JSON of domain.Frequency
+	TargetCount      int    `gorm:"default:1"`
+	Position         int
+	ArchivedAt       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+func (habitModel) TableName() string { return "habits" }
+
+// completionModel — строка таблицы completions. Композитный уникальный
+// индекс (habit_id, local_date) — тот самый инвариант из Pulse.
+type completionModel struct {
+	ID        string `gorm:"primaryKey"`
+	HabitID   string `gorm:"uniqueIndex:uniq_habit_date,priority:1;index:idx_habit_date"`
+	UserID    string `gorm:"index"`
+	LocalDate string `gorm:"uniqueIndex:uniq_habit_date,priority:2"`
+	Value     int    `gorm:"default:1"`
+	Status    string
+	Note      string
+	ClientID  string
+	CreatedAt time.Time
+}
+
+func (completionModel) TableName() string { return "completions" }
+
+// --- мапперы domain <-> model ---
+
+func toHabitModel(h domain.Habit) (habitModel, error) {
+	payload, err := json.Marshal(h.Frequency)
+	if err != nil {
+		return habitModel{}, fmt.Errorf("postgres: marshal frequency: %w", err)
+	}
+	return habitModel{
+		ID: h.ID, UserID: h.UserID, Title: h.Title, Emoji: h.Emoji, Color: h.Color, CategoryID: h.CategoryID, FrequencyKind: string(h.Frequency.Kind), FrequencyPayload: string(payload), TargetCount: h.TargetCount, Position: h.Position, ArchivedAt: h.ArchivedAt, CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+	}, nil
+}
+
+func (m habitModel) toDomain() (domain.Habit, error) {
+	var f domain.Frequency
+	if m.FrequencyPayload != "" {
+		if err := json.Unmarshal([]byte(m.FrequencyPayload), &f); err != nil {
+			return domain.Habit{}, fmt.Errorf("postgres: unmarshal frequency: %w", err)
+		}
+	}
+	return domain.Habit{
+		ID: m.ID, UserID: m.UserID, Title: m.Title, Emoji: m.Emoji, Color: m.Color, CategoryID: m.CategoryID, Frequency: f, TargetCount: m.TargetCount, Position: m.Position, ArchivedAt: m.ArchivedAt, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+	}, nil
+}
