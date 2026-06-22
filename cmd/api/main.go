@@ -14,6 +14,7 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
 	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
 	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
+	"github.com/FlamesNekys/pulse-backend/internal/store/rediscache"
 	httpx "github.com/FlamesNekys/pulse-backend/internal/transport/http"
 )
 
@@ -35,8 +36,14 @@ func main() {
 	}
 	defer pg.Close()
 
-	mem := memory.New() // in-memory реализация всех портов
-	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), mem, mem, memory.NopPublisher{})
+	rds, err := rediscache.New(ctx, cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
+	if err != nil {
+		log.Error("redis", "err", err)
+		os.Exit(1)
+	}
+	defer rds.Close()
+
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), memory.NopPublisher{})
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 5 * time.Second}
 
