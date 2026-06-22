@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/FlamesNekys/pulse-backend/internal/config"
+	"github.com/FlamesNekys/pulse-backend/internal/events"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
-	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
 	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
 	"github.com/FlamesNekys/pulse-backend/internal/store/rediscache"
 	httpx "github.com/FlamesNekys/pulse-backend/internal/transport/http"
@@ -43,7 +43,10 @@ func main() {
 	}
 	defer rds.Close()
 
-	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), memory.NopPublisher{})
+	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
+	defer pub.Close()
+
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub)
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 5 * time.Second}
 
