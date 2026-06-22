@@ -1,0 +1,46 @@
+// Command bot — Telegram-бот Pulse.
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/FlamesNekys/pulse-backend/internal/config"
+	"github.com/FlamesNekys/pulse-backend/internal/events"
+	"github.com/FlamesNekys/pulse-backend/internal/logger"
+	"github.com/FlamesNekys/pulse-backend/internal/telegram"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		panic(err)
+	}
+	log := logger.New(cfg.Env)
+
+	if cfg.Telegram.BotToken == "" {
+		log.Error("PULSE_TG_BOT_TOKEN is required")
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
+	defer pub.Close()
+
+	bot, err := telegram.New(cfg.Telegram.BotToken, log, pub)
+	if err != nil {
+		log.Error("telegram", "err", err)
+		os.Exit(1)
+	}
+
+	go bot.Start()
+	log.Info("bot started (long polling")
+
+	<-ctx.Done()
+	log.Info("stopping bot")
+	bot.Stop()
+}
