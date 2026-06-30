@@ -54,7 +54,7 @@ func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
 
 // Close закрывает пул соединений.
 func (s *Store) Close() {
-	if sqlDB, err := s.db.DB(); err != nil {
+	if sqlDB, err := s.db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
 }

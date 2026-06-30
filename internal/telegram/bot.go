@@ -13,8 +13,8 @@ import (
 
 	tele "gopkg.in/telebot.v3"
 
-	"github.com/nikita/pulse-go/internal/domain"
-	"github.com/nikita/pulse-go/internal/events"
+	"github.com/FlamesNekys/pulse-backend/internal/domain"
+	"github.com/FlamesNekys/pulse-backend/internal/events"
 )
 
 // Bot оборачивает *tele.Bot и зависимости.
@@ -65,7 +65,7 @@ func (bot *Bot) routes() {
 
 // Send отправляет произвольное сообщение пользователю (используется sender'ом).
 func (bot *Bot) Send(chatID int64, text string) error {
-	_, err := bot.b.Send(tele.chatID(chatID), text)
+	_, err := bot.b.Send(tele.ChatID(chatID), text)
 	return err
 }
 
