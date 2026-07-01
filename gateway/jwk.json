@@ -1,0 +1,11 @@
+{
+  "keys": [
+    {
+      "kty": "oct",
+      "kid": "pulse-dev",
+      "use": "sig",
+      "alg": "HS256",
+      "k": "ZGV2LW9ubHktaW5zZWN1cmUtc2VjcmV0"
+    }
+  ]
+}

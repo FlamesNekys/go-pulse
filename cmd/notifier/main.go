@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/events"
@@ -48,9 +49,19 @@ func main() {
 	n := notifier.New(log, pg.Completions(), rds.Streaks(), pub)
 
 	log.Info("notifier started", "topic", cfg.Kafka.CompletionsTopic, "group", cfg.Kafka.ConsumerGroup)
-	if err := consumer.Run(ctx, n.Handle); err != nil {
-		log.Error("consumer", "err", err)
-		os.Exit(1)
+	// Kafka может быть не готова первые секунды после старта (координатор групп
+	// и топик __consumer_offsets поднимаются с задержкой). Временная ошибка
+	// чтения не фатальна — ретраим с бэкоффом, пока не отменят ctx (SIGTERM).
+	for {
+		err := consumer.Run(ctx, n.Handle)
+		if err == nil || ctx.Err() != nil {
+			break // штатная остановка по сигналу
+		}
+		log.Warn("consumer error, retrying", "err", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
 	}
 	log.Info("notifier stopped")
 }

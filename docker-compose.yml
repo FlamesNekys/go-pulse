@@ -43,5 +43,46 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
+  pulse-api:
+    build: {context: ., args: {SERVICE: api}}
+    depends_on:
+      postgres:
+        { condition: service_healthy}
+      redis:
+        {condition: service_healthy}
+    environment:
+      PULSE_ENV: dev
+      PULSE_HTTP_ADDR: ":8080"
+      PULSE_PG_DSN: "postgres://pulse:pulse@postgres:5432/pulse?sslmode=disable"
+      PULSE_REDIS_ADDR: "redis:6379"
+      PULSE_KAFKA_BROKER: "kafka:9094"
+    ports: ["8080:8080"]
+
+  pulse-notifier:
+    build: {context: ., args: {SERVICE: notifier}}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      PULSE_PG_DSN: "postgres://pulse:pulse@postgres:5432/pulse?sslmode=disable"
+      PULSE_REDIS_ADDR: "redis:6379"
+      PULSE_KAFKA_BROKER: "kafka:9094"
+
+  pulse-bot:
+    build: {context: ., args: {SERVICE: bot}}
+    depends_on: [kafka]
+    environment:
+      PULSE_KAFKA_BROKER: "kafka:9094"
+      PULSE_TG_BOT_TOKEN: "${PULSE_TG_BOT_TOKEN:-}"
+
+  krakend:
+    image: devopsfaith/krakend:2.7
+    command: ["run", "-c", "/etc/krakend/krakend.json"]
+    volumes:
+      - ./gateway:/etc/krakend:ro
+    ports: ["8090:8090"]
+    depends_on: [pulse-api]
+
 volumes:
   pgdata: {}

@@ -54,20 +54,21 @@ func Load() (Config, error) {
 		Env:             getStr("PULSE_ENV", "dev"),
 		HTTPAddr:        getStr("PULSE_HTTP_ADDR", ":8080"),
 		JWTSecret:       getStr("PULSE_JWT_SECRET", "dev-only-insecure-secret"),
-		ShutdownTimeout: getDur("PULES_SHUTDOWN_TIMEOUT", 10*time.Second),
+		ShutdownTimeout: getDur("PULSE_SHUTDOWN_TIMEOUT", 10*time.Second),
 		Postgres: Postgres{
 			DSN:      getStr("PULSE_PG_DSN", "postgres://pulse:pulse@localhost:5432/pulse?sslmode=disable"),
 			MaxConns: int32(getInt("PULSE_PG_MAX_CONNS", 10)),
 		},
 		Redis: Redis{
-			Addr:     getStr("PULSE_REDDIS_ADDR", "localhost:6379"),
+			Addr:     getStr("PULSE_REDIS_ADDR", "localhost:6379"),
 			Password: getStr("PULSE_REDIS_PASSWORD", ""),
-			DB:       getInt("PULSE_REDIS_BD", 0),
+			DB:       getInt("PULSE_REDIS_DB", 0),
 		},
 		Kafka: Kafka{
 			Brokers:            []string{getStr("PULSE_KAFKA_BROKER", "localhost:9092")},
 			CompletionsTopic:   getStr("PULSE_KAFKA_COMPLETIONS", "pulse.completions.v1"),
 			NotificationsTopic: getStr("PULSE_KAFKA_NOTIFICATIONS_TOPIC", "pulse.notifications.v1"),
+			ConsumerGroup:      getStr("PULSE_KAFKA_GROUP", "pulse-notifier"),
 		},
 		Telegram: Telegram{
 			BotToken:   getStr("PULSE_TG_BOT_TOKEN", ""),
@@ -75,7 +76,7 @@ func Load() (Config, error) {
 		},
 	}
 	if cfg.Env == "prod" && cfg.JWTSecret == "dev-only-insecure-secret" {
-		return Config{}, fmt.Errorf("config: PULSE_JWT_SECRET mus be set in prod")
+		return Config{}, fmt.Errorf("config: PULSE_JWT_SECRET must be set in prod")
 	}
 	return cfg, nil
 }
