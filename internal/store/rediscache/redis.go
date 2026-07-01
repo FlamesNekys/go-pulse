@@ -33,6 +33,11 @@ func (c *Client) Close() error {
 	return c.rdb.Close()
 }
 
+// Ping проверяет доступность Redis — для readiness-пробы (/readyz).
+func (c *Client) Ping(ctx context.Context) error {
+	return c.rdb.Ping(ctx).Err()
+}
+
 // Cache реализует cache-aside для произвольного JSON-значения.
 type Cache struct {
 	rdb *redis.Client

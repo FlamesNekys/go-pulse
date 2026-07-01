@@ -40,3 +40,8 @@ type Idempotency interface {
 type Publisher interface {
 	Publish(ctx context.Context, key string, value any) error
 }
+
+// Pinger - тип, умеющий проверить себя
+type Pinger interface {
+	Ping(ctx context.Context) error
+}

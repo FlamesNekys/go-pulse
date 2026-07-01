@@ -1,0 +1,28 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # базовый набор: errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - gosec         # уязвимости (жёстко зашитые секреты, слабый rand)
+    - misspell      # опечатки в комментариях/строках
+    - bodyclose     # незакрытые resp.Body
+    - noctx         # HTTP-запросы без context
+    - errorlint     # неправильная работа с обёрнутыми ошибками (%w, errors.Is)
+  settings:
+    govet:
+      enable:
+        - shadow # затенение переменных (:= во вложенном if) — ловит баг Store.Close
+  exclusions:
+    warn-unused: true
+    rules:
+      - path: '_test\.go' # в тестах послабляем
+        linters: [gosec, errcheck]
+      - path: 'apigen/' # сгенерированный код не линтуем
+        linters: [errcheck, staticcheck, gosec, unused]
+
+formatters:
+  enable:
+    - gofmt # формат как «линтер» при golangci-lint run

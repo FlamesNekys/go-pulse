@@ -59,6 +59,15 @@ func (s *Store) Close() {
 	}
 }
 
+// Ping проверяет доступность БД — для readiness-пробы (/readyz).
+func (s *Store) Ping(ctx context.Context) error {
+	sqlDB, err := s.db.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.PingContext(ctx)
+}
+
 func (s *Store) Habits() *HabitRepo           { return &HabitRepo{db: s.db} }
 func (s *Store) Completions() *CompletionRepo { return &CompletionRepo{db: s.db} }
 

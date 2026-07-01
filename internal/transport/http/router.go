@@ -21,6 +21,8 @@ type API struct {
 	cache  Cache
 	idem   Idempotency
 	pub    Publisher
+	pg     Pinger // для readiness-пробы /readyz
+	rds    Pinger // для readiness-пробы /readyz
 }
 
 // NewAPI — конструктор с явными зависимостями (любые реализации портов).
@@ -31,8 +33,10 @@ func NewAPI(
 	cache Cache,
 	idem Idempotency,
 	pub Publisher,
+	pg Pinger,
+	rds Pinger,
 ) *API {
-	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub}
+	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds}
 }
 
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
@@ -42,7 +46,7 @@ func (a *API) Router() http.Handler {
 	r.Use(withRequestLog(a.log))
 
 	r.Get("/healthz", a.health) // liveness (без авторизации)
-	r.Get("/readyz", a.health)
+	r.Get("/readyz", a.ready)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(withAuth)

@@ -46,9 +46,16 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
 	defer pub.Close()
 
-	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub)
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub, pg, rds)
 
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: api.Router(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           api.Router(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second, // всё тело запроса
+		WriteTimeout:      15 * time.Second, // формирование ответа
+		IdleTimeout:       60 * time.Second, // keep-alive простой
+	}
 
 	go func() {
 		log.Info("api listening", "addr", cfg.HTTPAddr)
