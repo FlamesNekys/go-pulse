@@ -43,21 +43,21 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.NotificationsTopic)
 	defer func() { _ = pub.Close() }()
 
-	consumer := events.NewKafkaConsumer(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic, cfg.Kafka.ConsumerGroup)
-	defer func() { _ = consumer.Close() }()
-
 	n := notifier.New(log, pg.Completions(), rds.Streaks(), pub)
 
 	log.Info("notifier started", "topic", cfg.Kafka.CompletionsTopic, "group", cfg.Kafka.ConsumerGroup)
-	// Kafka может быть не готова первые секунды после старта (координатор групп
-	// и топик __consumer_offsets поднимаются с задержкой). Временная ошибка
-	// чтения не фатальна — ретраим с бэкоффом, пока не отменят ctx (SIGTERM).
+	// Внешний ретрай-цикл: на ошибке уровня соединения/DLQ/коммита ПЕРЕСОЗДАЁМ
+	// консьюмер. Новый Reader после join группы читает с последнего
+	// ЗАКОММИЧЕННОГО оффсета — упавшее сообщение доставляется повторно
+	// (at-least-once без «зависших» сообщений).
 	for {
+		consumer := events.NewKafkaConsumer(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic, cfg.Kafka.ConsumerGroup, cfg.Kafka.DLQTopic)
 		err := consumer.Run(ctx, n.Handle)
+		_ = consumer.Close()
 		if err == nil || ctx.Err() != nil {
 			break // штатная остановка по сигналу
 		}
-		log.Warn("consumer error, retrying", "err", err)
+		log.Warn("consumer error, recreating", "err", err)
 		select {
 		case <-ctx.Done():
 		case <-time.After(2 * time.Second):

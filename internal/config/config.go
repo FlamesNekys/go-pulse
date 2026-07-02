@@ -41,6 +41,7 @@ type Kafka struct {
 	CompletionsTopic   string
 	NotificationsTopic string
 	ConsumerGroup      string
+	DLQTopic           string
 }
 
 type Telegram struct {
@@ -73,6 +74,7 @@ func Load() (Config, error) {
 			CompletionsTopic:   getStr("PULSE_KAFKA_COMPLETIONS", "pulse.completions.v1"),
 			NotificationsTopic: getStr("PULSE_KAFKA_NOTIFICATIONS_TOPIC", "pulse.notifications.v1"),
 			ConsumerGroup:      getStr("PULSE_KAFKA_GROUP", "pulse-notifier"),
+			DLQTopic:           getStr("PULSE_KAFKA_DLQ", "pulse.completions.dlq.v1"),
 		},
 		Telegram: Telegram{
 			BotToken:   getStr("PULSE_TG_BOT_TOKEN", ""),

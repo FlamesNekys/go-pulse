@@ -37,7 +37,7 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	var evt domain.CompletionCreated
 	if err := json.Unmarshal(value, &evt); err != nil {
 		n.log.WarnContext(ctx, "notifier: bad event", "err", err)
-		return nil // битое сообщение не реткаем бесконечно
+		return events.Permanent(err) // ← в DLQ, а не тихо терять
 	}
 
 	dates, err := n.comps.RecentDates(ctx, evt.HabitID, 400)
