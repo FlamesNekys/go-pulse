@@ -21,7 +21,7 @@ jobs:
         uses: golangci/golangci-lint-action@v7 # v7+ обязателен для golangci-lint v2
 
         with:
-          version: v2.3.0
+          version: v2.12.2
 
   test:
     runs-on: ubuntu-latest

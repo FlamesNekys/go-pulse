@@ -16,6 +16,9 @@ import (
 type HabitStore interface {
 	ListActive(ctx context.Context, userID string) ([]domain.Habit, error)
 	Create(ctx context.Context, h domain.Habit) error
+	// Get возвращает привычку по (id, userID) или domain.ErrNotFound.
+	// Инвариант: HTTP-слой никогда не оперирует привычкой чужого пользователя.
+	Get(ctx context.Context, userID, id string) (domain.Habit, error)
 }
 
 // CompletionStore — операции с отметками, нужные HTTP-слою.
@@ -32,8 +35,12 @@ type Cache interface {
 }
 
 // Idempotency — защита от повторной обработки запроса по client_id.
+// Протокол: Acquire (короткий TTL на время обработки) -> запись в БД ->
+// Confirm (полное окно) при успехе / Release при неуспехе.
 type Idempotency interface {
 	Acquire(ctx context.Context, clientID string, ttl time.Duration) (bool, error)
+	Confirm(ctx context.Context, clientID string, ttl time.Duration) error
+	Release(ctx context.Context, clientID string) error
 }
 
 // Publisher — публикация доменного события в шину.
@@ -44,4 +51,10 @@ type Publisher interface {
 // Pinger - тип, умеющий проверить себя
 type Pinger interface {
 	Ping(ctx context.Context) error
+}
+
+// StreakReader — чтение кэшированных стриков (пишет их notifier).
+type StreakReader interface {
+	// GetMany возвращает известные стрики; отсутствующие ключи опускаются.
+	GetMany(ctx context.Context, habitIDs []string) (map[string]int, error)
 }

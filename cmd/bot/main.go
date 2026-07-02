@@ -10,6 +10,7 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/events"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
+	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
 	"github.com/FlamesNekys/pulse-backend/internal/telegram"
 )
 
@@ -31,14 +32,21 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
 	defer func() { _ = pub.Close() }()
 
-	bot, err := telegram.New(cfg.Telegram.BotToken, log, pub)
+	pg, err := postgres.New(ctx, cfg.Postgres.DSN, cfg.Postgres.MaxConns)
+	if err != nil {
+		log.Error("postgres", "err", err)
+		os.Exit(1)
+	}
+	defer pg.Close()
+
+	bot, err := telegram.New(cfg.Telegram.BotToken, log, pub, pg.Habits())
 	if err != nil {
 		log.Error("telegram", "err", err)
 		os.Exit(1)
 	}
 
 	go bot.Start()
-	log.Info("bot started (long polling")
+	log.Info("bot started (long polling)")
 
 	<-ctx.Done()
 	log.Info("stopping bot")

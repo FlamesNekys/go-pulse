@@ -43,7 +43,7 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.NotificationsTopic)
 	defer func() { _ = pub.Close() }()
 
-	n := notifier.New(log, pg.Completions(), rds.Streaks(), pub)
+	n := notifier.New(log, pg.Completions(), rds.Streaks(), pub, pg.Habits())
 
 	log.Info("notifier started", "topic", cfg.Kafka.CompletionsTopic, "group", cfg.Kafka.ConsumerGroup)
 	// Внешний ретрай-цикл: на ошибке уровня соединения/DLQ/коммита ПЕРЕСОЗДАЁМ

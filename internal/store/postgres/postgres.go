@@ -1,7 +1,8 @@
 // Package postgres — адаптер хранилища поверх GORM (ORM).
 //
-// Схема описывается Go-моделями с тегами `gorm:"..."`, а таблицы создаются
-// и обновляются автоматически через db.AutoMigrate — без файлов миграций
+// Схема описывается Go-моделями с тегами `gorm:"..."`, схему применяют
+// версионные миграции Atlas (`migrations/`), GORM-модели —
+// источник для `atlas migrate diff` — без файлов миграций
 // (аналог `drizzle-kit push`). GORM использует pgx как драйвер под капотом.
 package postgres
 
@@ -38,6 +39,7 @@ func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
 		return nil, fmt.Errorf("postgres: sql db: %w", err)
 	}
 	sqlDB.SetMaxOpenConns(int(maxConns))
+	sqlDB.SetMaxIdleConns(int(maxConns))
 	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
 	sqlDB.SetConnMaxLifetime(30 * time.Minute) // ротация коннектов (прод-гигиена)
 

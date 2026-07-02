@@ -5,6 +5,7 @@ package notifier
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
 	"github.com/FlamesNekys/pulse-backend/internal/store/rediscache"
 	"github.com/FlamesNekys/pulse-backend/internal/streak"
+	"github.com/FlamesNekys/pulse-backend/internal/transport/http"
 )
 
 // milestones — серии, на которых стоит поздравить пользователя.
@@ -25,10 +27,11 @@ type Notifier struct {
 	comps   *postgres.CompletionRepo
 	streaks *rediscache.StreakCounter
 	pub     events.Publisher // топик notifications
+	habits  http.HabitStore
 }
 
-func New(log *slog.Logger, comps *postgres.CompletionRepo, streaks *rediscache.StreakCounter, pub events.Publisher) *Notifier {
-	return &Notifier{log: log, comps: comps, streaks: streaks, pub: pub}
+func New(log *slog.Logger, comps *postgres.CompletionRepo, streaks *rediscache.StreakCounter, pub events.Publisher, habits http.HabitStore) *Notifier {
+	return &Notifier{log: log, comps: comps, streaks: streaks, pub: pub, habits: habits}
 }
 
 // Handle реализует events.Handler: на каждое CompletionCreated пересчитывает
@@ -38,6 +41,15 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	if err := json.Unmarshal(value, &evt); err != nil {
 		n.log.WarnContext(ctx, "notifier: bad event", "err", err)
 		return events.Permanent(err) // ← в DLQ, а не тихо терять
+	}
+
+	if _, err := n.habits.Get(ctx, evt.UserID, evt.HabitID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			n.log.WarnContext(ctx, "notifier: habit/user mismatch, skip",
+				"habitId", evt.HabitID, "userId", evt.UserID)
+			return nil // событие не соответствует данным — не ретраим
+		}
+		return fmt.Errorf("notifier: habit lookup: %w", err)
 	}
 
 	dates, err := n.comps.RecentDates(ctx, evt.HabitID, 400)

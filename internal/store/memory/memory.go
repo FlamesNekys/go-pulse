@@ -48,6 +48,18 @@ func (s *Store) Create(_ context.Context, h domain.Habit) error {
 	return nil
 }
 
+// Get возвращает привычку пользователя или domain.ErrNotFound.
+func (s *Store) Get(_ context.Context, userID, id string) (domain.Habit, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, h := range s.habits[userID] {
+		if h.ID == id {
+			return h, nil
+		}
+	}
+	return domain.Habit{}, domain.ErrNotFound
+}
+
 // --- CompletionStore ---
 
 func (s *Store) Upsert(_ context.Context, c domain.Completion) error {

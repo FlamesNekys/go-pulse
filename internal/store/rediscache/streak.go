@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -39,4 +40,32 @@ func (s *StreakCounter) Get(ctx context.Context, habitID string) (value int, ok 
 		return 0, false, fmt.Errorf("streak: get: %w", err)
 	}
 	return v, true, nil
+}
+
+// GetMany читает стрики пачкой (MGET): один сетевой вызов на весь фид.
+func (s *StreakCounter) GetMany(ctx context.Context, habitIDs []string) (map[string]int, error) {
+	if len(habitIDs) == 0 {
+		return map[string]int{}, nil
+	}
+	keys := make([]string, 0, len(habitIDs))
+	for i, id := range habitIDs {
+		keys[i] = key(id)
+	}
+	vals, err := s.rdb.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, fmt.Errorf("streak: mget: %w", err)
+	}
+	out := make(map[string]int, len(habitIDs))
+	for i, v := range vals {
+		raw, ok := v.(string) // MGET отдаёт nil для промахов
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			continue
+		}
+		out[habitIDs[i]] = n
+	}
+	return out, nil
 }

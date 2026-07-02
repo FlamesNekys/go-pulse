@@ -75,7 +75,7 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
 	defer func() { _ = pub.Close() }()
 
-	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub, pg, rds)
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub, pg, rds, rds.Streaks())
 
 	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
 	if ep := cfg.OTLPEndpoint; ep != "" {

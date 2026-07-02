@@ -1,7 +1,7 @@
 package http
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -18,8 +18,8 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 	uid := userID(ctx)
 
 	var req checkInReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	if req.HabitID == "" || req.LocalDate == "" || req.ClientID == "" {
@@ -32,9 +32,18 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 	if req.Value <= 0 {
 		req.Value = 1
 	}
+	if _, err := a.habits.Get(ctx, uid, req.HabitID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "habit not found")
+			return
+		}
+		a.log.ErrorContext(ctx, "checkIn habit lookup", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 
-	// 1) Идемпотентность: первый запрос с этим clientId «выигрывает» окно.
-	fresh, err := a.idem.Acquire(ctx, req.ClientID, 24*time.Hour)
+	// 1) Идемпотентность: короткий замок на время обработки.
+	fresh, err := a.idem.Acquire(ctx, req.ClientID, 30*time.Second)
 	if err != nil {
 		a.log.ErrorContext(ctx, "idempotency", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -58,9 +67,17 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := a.comps.Upsert(ctx, c); err != nil {
+		// Инвариант: замок не должен пережить неуспешную запись.
+		if relErr := a.idem.Release(ctx, req.ClientID); relErr != nil {
+			a.log.ErrorContext(ctx, "idempotency release", "err", relErr)
+		}
 		a.log.ErrorContext(ctx, "checkIn upsert", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
+	}
+	// Запись удалась — фиксируем идемпотентность на полное окно.
+	if err := a.idem.Confirm(ctx, req.ClientID, 24*time.Hour); err != nil {
+		a.log.WarnContext(ctx, "idempotency confirm", "err", err) // не критично: страхует upsert по (habit_id, local_date)
 	}
 	_ = a.cache.Del(ctx, "feed:habits:"+uid)
 
@@ -72,7 +89,9 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		Status:    string(c.Status),
 		At:        c.CreatedAt,
 	}
-	if err := a.pub.Publish(ctx, c.HabitID, evt); err != nil {
+	pubCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := a.pub.Publish(pubCtx, c.HabitID, evt); err != nil {
 		a.log.WarnContext(ctx, "publish completion", "err", err) // не валим ответ из-за шины
 	}
 

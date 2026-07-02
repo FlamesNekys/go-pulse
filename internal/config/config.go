@@ -5,9 +5,10 @@
 package config
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -71,7 +72,7 @@ func Load() (Config, error) {
 		},
 		Kafka: Kafka{
 			Brokers:            []string{getStr("PULSE_KAFKA_BROKER", "localhost:9092")},
-			CompletionsTopic:   getStr("PULSE_KAFKA_COMPLETIONS", "pulse.completions.v1"),
+			CompletionsTopic:   getStr("PULSE_KAFKA_COMPLETIONS_TOPIC", "pulse.completions.v1"),
 			NotificationsTopic: getStr("PULSE_KAFKA_NOTIFICATIONS_TOPIC", "pulse.notifications.v1"),
 			ConsumerGroup:      getStr("PULSE_KAFKA_GROUP", "pulse-notifier"),
 			DLQTopic:           getStr("PULSE_KAFKA_DLQ", "pulse.completions.dlq.v1"),
@@ -81,10 +82,25 @@ func Load() (Config, error) {
 			WebhookURL: getStr("PULSE_TG_WEBHOOK_URL", ""),
 		},
 	}
-	if cfg.Env == "prod" && cfg.JWTSecret == "dev-only-insecure-secret" {
-		return Config{}, fmt.Errorf("config: PULSE_JWT_SECRET must be set in prod")
+	if err := cfg.validateProd(); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validateProd — fail-fast на dev-значения в прод-окружении.
+func (c Config) validateProd() error {
+	if c.Env != "prod" {
+		return nil
+	}
+	var errs []error
+	if c.JWTSecret == "dev-only-insecure-secret" {
+		errs = append(errs, errors.New("config: PULSE_JWT_SECRET must be set in prod"))
+	}
+	if strings.Contains(c.Postgres.DSN, "sslmode=disable") {
+		errs = append(errs, errors.New("config: PULSE_PG_DSN must not use sslmode=disable in prod"))
+	}
+	return errors.Join(errs...)
 }
 
 func getStr(key, def string) string {

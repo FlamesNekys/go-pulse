@@ -30,9 +30,19 @@ func (a *API) listHabits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ids := make([]string, 0, len(habits))
+	for i, h := range habits {
+		ids[i] = h.ID
+	}
+	streaks, err := a.streaks.GetMany(ctx, ids)
+	if err != nil {
+		a.log.WarnContext(ctx, "streaks cache", "err", err)
+		streaks = map[string]int{} // деградация: фид без стриков лучше, чем 500
+	}
+
 	out := make([]habitDTO, 0, len(habits))
 	for _, h := range habits {
-		out = append(out, toHabitDTO(h, 0))
+		out = append(out, toHabitDTO(h, streaks[h.ID]))
 	}
 	_ = a.cache.SetJSON(ctx, cacheKey, out, 60*time.Second)
 	writeJSON(w, http.StatusOK, out)

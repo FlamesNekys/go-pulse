@@ -6,6 +6,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -15,14 +16,15 @@ import (
 
 // API держит зависимости обработчиков (через интерфейсы-порты).
 type API struct {
-	log    *slog.Logger
-	habits HabitStore
-	comps  CompletionStore
-	cache  Cache
-	idem   Idempotency
-	pub    Publisher
-	pg     Pinger // для readiness-пробы /readyz
-	rds    Pinger // для readiness-пробы /readyz
+	log     *slog.Logger
+	habits  HabitStore
+	comps   CompletionStore
+	cache   Cache
+	idem    Idempotency
+	pub     Publisher
+	pg      Pinger // для readiness-пробы /readyz
+	rds     Pinger // для readiness-пробы /readyz
+	streaks StreakReader
 }
 
 // NewAPI — конструктор с явными зависимостями (любые реализации портов).
@@ -35,8 +37,9 @@ func NewAPI(
 	pub Publisher,
 	pg Pinger,
 	rds Pinger,
+	streaks StreakReader,
 ) *API {
-	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds}
+	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks}
 }
 
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
@@ -58,6 +61,32 @@ func (a *API) Router() http.Handler {
 		r.Delete("/completions", a.uncheck)
 	})
 	return r
+}
+
+const maxBodyBytes = 1 << 20 // 1 MiB — с большим запасом для наших DTO
+
+// decodeJSON читает тело с лимитом размера и строгой схемой.
+// Возвращаемую ошибку транслирует writeDecodeError.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if dec.More() { // в теле должен быть ровно один JSON-документ
+		return errors.New("unexpected data after JSON body")
+	}
+	return nil
+}
+
+// writeDecodeError маппит ошибки декодирования в HTTP-статусы.
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeError(w, http.StatusRequestEntityTooLarge, "body too large")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "invalid json")
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
