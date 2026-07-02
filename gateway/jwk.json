@@ -1,11 +1,12 @@
 {
-  "keys": [
-    {
-      "kty": "oct",
-      "kid": "pulse-dev",
-      "use": "sig",
-      "alg": "HS256",
-      "k": "ZGV2LW9ubHktaW5zZWN1cmUtc2VjcmV0"
-    }
-  ]
+ "keys": [
+  {
+   "alg": "RS256",
+   "e": "AQAB",
+   "kid": "pulse-rs256-1",
+   "kty": "RSA",
+   "n": "3LXkeNLs9jRvdGd2OMZOxNbVwZib1hRHpsqkMUfr1pCY3GQRqizu9yXTYEBl3pGkC8TLE4gv5s-HdpbFp2AvmR4KF9fQScO7nnI2UQI0ZJl6MnFvY7Y713RWQ6cucTOTGHGXkUtZkCx8DjNyPtWHD8dMsJZnDVRqjdLpvmKG6TYNQAj9l_7aatIWmtRUoqbzDSfIIuURRVWxQtX00r1oFbNlWYTsFtyy2aGgfT-ymJ-qAY4y3FLWL5KXy4exfqr1fIOKPljl7cKvjcrRCis6JckvWynGH83i99iFLza1QAMNsBwQmLJmYjH-L92ovVq791dsJeItGDPvvIM2zzq3Qw",
+   "use": "sig"
+  }
+ ]
 }

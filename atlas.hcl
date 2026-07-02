@@ -1,5 +1,5 @@
 data "external_schema" "gorm" {
-  program = [ "go", "run", "-mod=mod", "./cmd/astlasloader" ]
+  program = [ "go", "run", "-mod=mod", "./cmd/atlasloader" ]
 }
 
 env "local" {

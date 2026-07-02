@@ -18,34 +18,71 @@
     {
       "endpoint": "/api/v1/habits",
       "method": "GET",
+      "output_encoding": "no-op",
       "input_headers": ["Authorization", "X-User-Id"],
       "extra_config": {
-        "qos/ratelimit/router": {"max_rate":  20, "client_max_rate":  5, "strategy":  "header", "key":  "X-User-Id"},
+        "qos/ratelimit/router": {"max_rate": 20, "client_max_rate": 5, "strategy": "header", "key": "X-User-Id"},
         "auth/validator": {
-          "alg": "HS256",
+          "alg": "RS256",
           "jwk_local_path": "/etc/krakend/jwk.json",
           "disable_jwk_security": true,
           "propagate_claims": [["sub", "X-User-Id"]]
         }
       },
       "backend": [
-        {"url_pattern":  "/v1/habits", "host": ["http://pulse-api:8080"]}
+        {"url_pattern": "/v1/habits", "encoding": "no-op", "host": ["http://pulse-api:8080"]}
       ]
     },
     {
       "endpoint": "/api/v1/habits",
       "method": "POST",
+      "output_encoding": "no-op",
       "input_headers": ["Authorization", "X-User-Id", "Content-Type"],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "jwk_local_path": "/etc/krakend/jwk.json",
+          "disable_jwk_security": true,
+          "propagate_claims": [["sub", "X-User-Id"]]
+        }
+      },
       "backend": [
-        {"url_pattern":  "/v1/habits", "host":  ["http://pulse-api:8080"]}
+        {"url_pattern": "/v1/habits", "encoding": "no-op", "host": ["http://pulse-api:8080"]}
       ]
     },
     {
       "endpoint": "/api/v1/completions",
       "method": "POST",
+      "output_encoding": "no-op",
       "input_headers": ["Authorization", "X-User-Id", "Content-Type"],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "jwk_local_path": "/etc/krakend/jwk.json",
+          "disable_jwk_security": true,
+          "propagate_claims": [["sub", "X-User-Id"]]
+        }
+      },
       "backend": [
-        {"url_pattern":  "/v1/completions", "host":  ["http://pulse-api:8080"]}
+        {"url_pattern": "/v1/completions", "encoding": "no-op", "host": ["http://pulse-api:8080"]}
+      ]
+    },
+    {
+      "endpoint": "/api/v1/completions",
+      "method": "DELETE",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization", "X-User-Id"],
+      "input_query_strings": ["habitId", "localDate"],
+      "extra_config": {
+        "auth/validator": {
+          "alg": "RS256",
+          "jwk_local_path": "/etc/krakend/jwk.json",
+          "disable_jwk_security": true,
+          "propagate_claims": [["sub", "X-User-Id"]]
+        }
+      },
+      "backend": [
+        {"url_pattern": "/v1/completions", "encoding": "no-op", "host": ["http://pulse-api:8080"]}
       ]
     }
   ]
