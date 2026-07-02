@@ -2,3 +2,4 @@
 .env
 .idea
 private.pem
+.DS_Store

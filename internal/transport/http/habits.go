@@ -1,7 +1,6 @@
 package http
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -31,8 +30,8 @@ func (a *API) listHabits(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ids := make([]string, 0, len(habits))
-	for i, h := range habits {
-		ids[i] = h.ID
+	for _, h := range habits {
+		ids = append(ids, h.ID)
 	}
 	streaks, err := a.streaks.GetMany(ctx, ids)
 	if err != nil {
@@ -54,8 +53,8 @@ func (a *API) createHabit(w http.ResponseWriter, r *http.Request) {
 	uid := userID(ctx)
 
 	var req createHabitReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	if req.Title == "" {

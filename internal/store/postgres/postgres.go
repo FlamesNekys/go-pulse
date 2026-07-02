@@ -2,8 +2,7 @@
 //
 // Схема описывается Go-моделями с тегами `gorm:"..."`, схему применяют
 // версионные миграции Atlas (`migrations/`), GORM-модели —
-// источник для `atlas migrate diff` — без файлов миграций
-// (аналог `drizzle-kit push`). GORM использует pgx как драйвер под капотом.
+// источник для `atlas migrate diff`. GORM использует pgx как драйвер под капотом.
 package postgres
 
 import (
@@ -74,7 +73,7 @@ func (s *Store) Completions() *CompletionRepo { return &CompletionRepo{db: s.db}
 // --- GORM-модели (persistence) отдельно от доменных типов ---
 
 // habitModel — строка таблицы habits. Теги gorm задают ключи/индексы,
-// по которым AutoMigrate строит схему.
+// схему применяют миграции Atlas (`migrations/`), GORM-теги — источник для `atlas migrate diff`
 type habitModel struct {
 	ID               string `gorm:"primaryKey"`
 	UserID           string `gorm:"index"`

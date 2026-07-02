@@ -127,6 +127,22 @@ func (s *Store) Acquire(_ context.Context, clientID string, ttl time.Duration) (
 	return true, nil
 }
 
+// Confirm продлевает замок до полного окна (симметрия с Redis-реализацией).
+func (s *Store) Confirm(_ context.Context, clientID string, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idem[clientID] = time.Now().Add(ttl)
+	return nil
+}
+
+// Release снимает замок при неуспехе записи.
+func (s *Store) Release(_ context.Context, clientID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.idem, clientID)
+	return nil
+}
+
 // NopPublisher — паблишер-заглушка: ничего не публикует (Phase 1, до Kafka).
 type NopPublisher struct{}
 

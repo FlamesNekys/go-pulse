@@ -74,10 +74,11 @@ func (bot *Bot) routes() {
 			UserID:    fmt.Sprintf("tg:%d", c.Sender().ID),
 			LocalDate: time.Now().UTC().Format("2006-01-02"),
 			Status:    "done",
+			Value:     1,
 			At:        time.Now().UTC(),
 		}
-		if err := bot.pub.Publish(context.Background(), habitID, evt); err != nil {
-			bot.log.ErrorContext(context.Background(), "tg publish", "err", err)
+		if err := bot.pub.Publish(ctx, habitID, evt); err != nil {
+			bot.log.ErrorContext(ctx, "tg publish", "err", err)
 			return c.Send("Не получилось отметить, попробуй позже.")
 		}
 		return c.Send("Отметил ✅")

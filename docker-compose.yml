@@ -8,7 +8,7 @@ services:
     ports: ["5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-    # схему создаёт GORM AutoMigrate на старте pulse-api — init-SQL не нужен
+    # схему применяют миграции Atlas (`migrations/`), GORM-теги — источник для `atlas migrate diff`
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pulse"]
       interval: 5s

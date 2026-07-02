@@ -48,8 +48,8 @@ func (s *StreakCounter) GetMany(ctx context.Context, habitIDs []string) (map[str
 		return map[string]int{}, nil
 	}
 	keys := make([]string, 0, len(habitIDs))
-	for i, id := range habitIDs {
-		keys[i] = key(id)
+	for _, id := range habitIDs {
+		keys = append(keys, key(id))
 	}
 	vals, err := s.rdb.MGet(ctx, keys...).Result()
 	if err != nil {

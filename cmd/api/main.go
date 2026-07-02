@@ -111,5 +111,7 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	_ = srv.Shutdown(shutdownCtx) // даём активным запросам доработать
+	if err = srv.Shutdown(shutdownCtx); err != nil {
+		log.Error("shutdown", "err", err)
+	} // даём активным запросам доработать
 }

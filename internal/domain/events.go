@@ -3,12 +3,15 @@ package domain
 import "time"
 
 // CompletionCreated — доменное событие: пользователь отметил привычку.
-// Публикуется API и ботом, потребляется notifier'ом.
+// Несёт полные данные отметки, чтобы консюмер мог идемпотентно сохранить
+// её в БД (источник — REST API или Telegram-бот).
 type CompletionCreated struct {
 	HabitID   string    `json:"habitId"`
 	UserID    string    `json:"userId"`
 	LocalDate string    `json:"localDate"`
 	Status    string    `json:"status"`
+	Value     int       `json:"value"`
+	Note      string    `json:"note,omitempty"`
 	At        time.Time `json:"at"`
 }
 

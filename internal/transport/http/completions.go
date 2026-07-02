@@ -87,6 +87,8 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		UserID:    c.UserID,
 		LocalDate: c.LocalDate,
 		Status:    string(c.Status),
+		Value:     c.Value,
+		Note:      c.Note,
 		At:        c.CreatedAt,
 	}
 	pubCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -119,5 +121,6 @@ func (a *API) uncheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.cache.Del(ctx, "feed:habits:"+uid)
+	_ = a.cache.Del(ctx, "streak:"+habitID)
 	w.WriteHeader(http.StatusNoContent)
 }

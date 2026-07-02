@@ -90,7 +90,7 @@ func (c *KafkaConsumer) Run(ctx context.Context, handle Handler) error {
 func (c *KafkaConsumer) process(ctx context.Context, m kafka.Message, handle Handler) error {
 	var lastErr error
 	for attempt := 1; attempt <= c.maxRetries; attempt++ {
-		lastErr = handle(ctx, m.Key, m.Value)
+		lastErr = safeHandle(ctx, handle, m.Key, m.Value)
 		if lastErr == nil {
 			return c.commit(ctx, m) // успех
 		}
@@ -102,6 +102,10 @@ func (c *KafkaConsumer) process(ctx context.Context, m kafka.Message, handle Han
 			return nil
 		case <-time.After(backoff(attempt)):
 		}
+	}
+	if c.dlq == nil {
+		return fmt.Errorf("kafka: handle failed after %d attempts, dlq disabled: %w",
+			c.maxRetries, lastErr)
 	}
 	// исчерпали попытки или permanent → в DLQ и коммитим (не клиним партицию)
 	if c.dlq != nil {
@@ -154,4 +158,16 @@ func getUint(v int) uint {
 
 	// gosec G115 is satisfied because the value is proven to be >= 0
 	return uint(v)
+}
+
+// safeHandle — recover вокруг обработчика: паника в handle превращается
+// в ошибку и проходит обычный путь «ретраи → DLQ → commit»
+// (аналог chi middleware.Recoverer для HTTP-слоя).
+func safeHandle(ctx context.Context, handle Handler, key, value []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("kafka: handler panic: %v", r)
+		}
+	}()
+	return handle(ctx, key, value)
 }

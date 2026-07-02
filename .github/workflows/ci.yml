@@ -17,6 +17,10 @@ jobs:
         run: gofmt -l . | tee /dev/stderr | (! grep .)
       - name: go vet
         run: go vet ./...
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7 # v7+ обязателен для golangci-lint v2
 

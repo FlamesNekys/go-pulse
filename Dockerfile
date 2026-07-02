@@ -8,6 +8,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app ./cmd/${SERVICE}
 
-FROM gcr.io/distroless/static-debian12 AS run
+FROM gcr.io/distroless/static-debian12:nonroot AS run
 COPY --from=build /out/app /app
+USER nonroot:nonroot
 ENTRYPOINT ["/app"]

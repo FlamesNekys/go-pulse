@@ -16,6 +16,7 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/store/rediscache"
 	"github.com/FlamesNekys/pulse-backend/internal/streak"
 	"github.com/FlamesNekys/pulse-backend/internal/transport/http"
+	"github.com/google/uuid"
 )
 
 // milestones — серии, на которых стоит поздравить пользователя.
@@ -50,6 +51,26 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 			return nil // событие не соответствует данным — не ретраим
 		}
 		return fmt.Errorf("notifier: habit lookup: %w", err)
+	}
+
+	// Сохраняем отметку идемпотентно: ON CONFLICT (habit_id, local_date)
+	// в CompletionRepo.Upsert. Для события от REST это повторная запись
+	// тех же данных, для Telegram — единственный путь в БД.
+	comp := &domain.Completion{
+		ID:        uuid.NewString(),
+		HabitID:   evt.HabitID,
+		UserID:    evt.UserID,
+		LocalDate: evt.LocalDate,
+		Value:     evt.Value,
+		Status:    domain.CompletionStatus(evt.Status),
+		Note:      evt.Note,
+		CreatedAt: evt.At,
+	}
+	if comp.Value <= 0 {
+		comp.Value = 1
+	}
+	if err := n.comps.Upsert(ctx, comp); err != nil {
+		return fmt.Errorf("notifier: upsert completion: %w", err)
 	}
 
 	dates, err := n.comps.RecentDates(ctx, evt.HabitID, 400)
