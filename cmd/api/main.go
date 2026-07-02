@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,9 +14,12 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/events"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
+	"github.com/FlamesNekys/pulse-backend/internal/observability"
 	"github.com/FlamesNekys/pulse-backend/internal/store/postgres"
 	"github.com/FlamesNekys/pulse-backend/internal/store/rediscache"
 	httpx "github.com/FlamesNekys/pulse-backend/internal/transport/http"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func main() {
@@ -24,6 +28,31 @@ func main() {
 		panic(err)
 	}
 	log := logger.New(cfg.Env)
+
+	adminMux := http.NewServeMux()
+	adminMux.Handle("/metrics", promhttp.Handler())
+	adminMux.HandleFunc("/debug/pprof/", pprof.Index)
+	adminMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	adminMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	adminMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	adminMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	adminSrv := &http.Server{
+		Addr:        cfg.AdminAddr,
+		Handler:     adminMux,
+		ReadTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		log.Info("admin listening", "addr", cfg.AdminAddr)
+		if er := adminSrv.ListenAndServe(); er != nil && !errors.Is(er, http.ErrServerClosed) {
+			log.Error("admin listen", "err", er)
+		}
+	}()
+	defer func() {
+		shCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = adminSrv.Shutdown(shCtx)
+	}()
 
 	// ctx отменится по Ctrl+C / SIGTERM — это и есть graceful shutdown.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -41,16 +70,28 @@ func main() {
 		log.Error("redis", "err", err)
 		os.Exit(1)
 	}
-	defer rds.Close()
+	defer func() { _ = rds.Close() }()
 
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
-	defer pub.Close()
+	defer func() { _ = pub.Close() }()
 
 	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub, pg, rds)
 
+	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
+	if ep := cfg.OTLPEndpoint; ep != "" {
+		shutdown, err := observability.InitTracer(ctx, "pulse-api", ep)
+		if err != nil {
+			log.Error("tracing", "err", err)
+		} else {
+			defer func() {
+				_ = shutdown(context.Background())
+			}()
+		}
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           api.Router(),
+		Handler:           otelhttp.NewHandler(api.Router(), "http"), // ← оборачиваем роутер
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second, // всё тело запроса
 		WriteTimeout:      15 * time.Second, // формирование ответа

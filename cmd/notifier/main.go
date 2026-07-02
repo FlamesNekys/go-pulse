@@ -38,13 +38,13 @@ func main() {
 		log.Error("redis", "err", err)
 		os.Exit(1)
 	}
-	defer rds.Close()
+	defer func() { _ = rds.Close() }()
 
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.NotificationsTopic)
-	defer pub.Close()
+	defer func() { _ = pub.Close() }()
 
 	consumer := events.NewKafkaConsumer(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic, cfg.Kafka.ConsumerGroup)
-	defer consumer.Close()
+	defer func() { _ = consumer.Close() }()
 
 	n := notifier.New(log, pg.Completions(), rds.Streaks(), pub)
 

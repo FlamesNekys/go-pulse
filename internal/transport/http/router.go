@@ -42,7 +42,9 @@ func NewAPI(
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
 func (a *API) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(withRequestID)
 	r.Use(middleware.Recoverer) // паника -> 500, а не падение процесса
+	r.Use(withMetrics)
 	r.Use(withRequestLog(a.log))
 
 	r.Get("/healthz", a.health) // liveness (без авторизации)

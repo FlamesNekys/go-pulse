@@ -15,6 +15,8 @@ import (
 type Config struct {
 	Env             string // dev | staging | prod
 	HTTPAddr        string // ":8080"
+	AdminAddr       string // ":6060" — /metrics и pprof (внутренний порт)
+	OTLPEndpoint    string
 	Postgres        Postgres
 	Redis           Redis
 	Kafka           Kafka
@@ -53,11 +55,13 @@ func Load() (Config, error) {
 	cfg := Config{
 		Env:             getStr("PULSE_ENV", "dev"),
 		HTTPAddr:        getStr("PULSE_HTTP_ADDR", ":8080"),
+		AdminAddr:       getStr("PULSE_ADMIN_ADDR", ":6060"),
+		OTLPEndpoint:    getStr("PULSE_OTLP_ENDPOINT", ""),
 		JWTSecret:       getStr("PULSE_JWT_SECRET", "dev-only-insecure-secret"),
 		ShutdownTimeout: getDur("PULSE_SHUTDOWN_TIMEOUT", 10*time.Second),
 		Postgres: Postgres{
 			DSN:      getStr("PULSE_PG_DSN", "postgres://pulse:pulse@localhost:5432/pulse?sslmode=disable"),
-			MaxConns: int32(getInt("PULSE_PG_MAX_CONNS", 10)),
+			MaxConns: getInt32("PULSE_PG_MAX_CONNS", 10),
 		},
 		Redis: Redis{
 			Addr:     getStr("PULSE_REDIS_ADDR", "localhost:6379"),
@@ -92,6 +96,17 @@ func getInt(key string, def int) int {
 	if v, ok := os.LookupEnv(key); ok {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
+		}
+	}
+	return def
+}
+
+func getInt32(key string, def int32) int32 {
+	if v, ok := os.LookupEnv(key); ok {
+		// ParseInt с bitSize=32 сам гарантирует, что значение влезает в int32,
+		// поэтому конверсия ниже безопасна и gosec (G109/G115) её не флагует.
+		if n, err := strconv.ParseInt(v, 10, 32); err == nil && n > 0 {
+			return int32(n)
 		}
 	}
 	return def

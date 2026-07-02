@@ -29,7 +29,7 @@ func main() {
 	defer stop()
 
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
-	defer pub.Close()
+	defer func() { _ = pub.Close() }()
 
 	bot, err := telegram.New(cfg.Telegram.BotToken, log, pub)
 	if err != nil {

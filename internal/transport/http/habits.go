@@ -25,7 +25,7 @@ func (a *API) listHabits(w http.ResponseWriter, r *http.Request) {
 
 	habits, err := a.habits.ListActive(ctx, uid)
 	if err != nil {
-		a.log.Error("listHabits", "err", err)
+		a.log.ErrorContext(ctx, "listHabits", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -69,7 +69,7 @@ func (a *API) createHabit(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:   now,
 	}
 	if err := a.habits.Create(ctx, h); err != nil {
-		a.log.Error("createHabit", "err", err)
+		a.log.ErrorContext(ctx, "createHabit", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}

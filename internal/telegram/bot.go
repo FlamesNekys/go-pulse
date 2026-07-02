@@ -56,7 +56,7 @@ func (bot *Bot) routes() {
 			At:        time.Now().UTC(),
 		}
 		if err := bot.pub.Publish(context.Background(), habitID, evt); err != nil {
-			bot.log.Error("tg publish", "err", err)
+			bot.log.ErrorContext(context.Background(), "tg publish", "err", err)
 			return c.Send("Не получилось отметить, попробуй позже.")
 		}
 		return c.Send("Отметил ✅")

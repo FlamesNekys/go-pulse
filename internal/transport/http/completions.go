@@ -36,7 +36,7 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 	// 1) Идемпотентность: первый запрос с этим clientId «выигрывает» окно.
 	fresh, err := a.idem.Acquire(ctx, req.ClientID, 24*time.Hour)
 	if err != nil {
-		a.log.Error("idempotency", "err", err)
+		a.log.ErrorContext(ctx, "idempotency", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -58,7 +58,7 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC(),
 	}
 	if err := a.comps.Upsert(ctx, c); err != nil {
-		a.log.Error("checkIn upsert", "err", err)
+		a.log.ErrorContext(ctx, "checkIn upsert", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -73,7 +73,7 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		At:        c.CreatedAt,
 	}
 	if err := a.pub.Publish(ctx, c.HabitID, evt); err != nil {
-		a.log.Warn("publish completion", "err", err) // не валим ответ из-за шины
+		a.log.WarnContext(ctx, "publish completion", "err", err) // не валим ответ из-за шины
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]string{"id": c.ID})
@@ -95,7 +95,7 @@ func (a *API) uncheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.log.Error("uncheck", "err", err)
+		a.log.ErrorContext(ctx, "uncheck", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}

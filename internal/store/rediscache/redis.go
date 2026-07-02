@@ -10,6 +10,7 @@ package rediscache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -48,7 +49,7 @@ func (c *Client) Cache() *Cache { return &Cache{rdb: c.rdb} }
 // GetJSON читает и десериализует значение. ok=false при промахе кэша.
 func (c *Cache) GetJSON(ctx context.Context, key string, dst any) (ok bool, err error) {
 	b, err := c.rdb.Get(ctx, key).Bytes()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return false, nil
 	}
 	if err != nil {

@@ -43,6 +43,17 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
+  migrate:
+    image: arigaio/atlas:latest
+    command: >
+      migrate apply
+      --dir file:///migrations
+      --url "postgres://pulse:pulse@postgres:5432/pulse?sslmode=disable"
+    volumes:
+      - ./migrations:/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
   pulse-api:
     build: {context: ., args: {SERVICE: api}}
     depends_on:
@@ -50,6 +61,8 @@ services:
         { condition: service_healthy}
       redis:
         {condition: service_healthy}
+      migrate:
+        { condition: service_completed_successfully }
     environment:
       PULSE_ENV: dev
       PULSE_HTTP_ADDR: ":8080"
@@ -64,6 +77,8 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       kafka: { condition: service_started }
+      migrate:
+        { condition: service_completed_successfully }
     environment:
       PULSE_PG_DSN: "postgres://pulse:pulse@postgres:5432/pulse?sslmode=disable"
       PULSE_REDIS_ADDR: "redis:6379"

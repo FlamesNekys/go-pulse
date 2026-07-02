@@ -2,6 +2,7 @@ package rediscache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -31,7 +32,7 @@ func (s *StreakCounter) Set(ctx context.Context, habitID string, value int) erro
 // Get возвращает кэшированный стрик; ok=false при промахе.
 func (s *StreakCounter) Get(ctx context.Context, habitID string) (value int, ok bool, err error) {
 	v, err := s.rdb.Get(ctx, key(habitID)).Int()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return 0, false, nil
 	}
 	if err != nil {

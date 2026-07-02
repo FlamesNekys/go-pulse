@@ -23,7 +23,8 @@ type Store struct {
 	db *gorm.DB
 }
 
-// New открывает соединение, настраивает пул и прогоняет AutoMigrate.
+// New открывает соединение и настраивает пул. Схему создают МИГРАЦИИ (Atlas),
+// а не AutoMigrate — см. [[G16 — Phase 10 · Версионные миграции (Atlas)]].
 func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
@@ -38,6 +39,7 @@ func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
 	}
 	sqlDB.SetMaxOpenConns(int(maxConns))
 	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
+	sqlDB.SetConnMaxLifetime(30 * time.Minute) // ротация коннектов (прод-гигиена)
 
 	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -45,10 +47,6 @@ func New(ctx context.Context, dsn string, maxConns int32) (*Store, error) {
 		return nil, fmt.Errorf("postgres: ping: %w", err)
 	}
 
-	// AutoMigrate создаёт/обновляет таблицы из моделей. Без SQL-файлов.
-	if err := db.AutoMigrate(&habitModel{}, &completionModel{}); err != nil {
-		return nil, fmt.Errorf("postgres: automigrate: %w", err)
-	}
 	return &Store{db: db}, nil
 }
 

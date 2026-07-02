@@ -22,3 +22,9 @@ generate:     ## OpenAPI → Go (через go run — без установки
 	  -generate types,chi-server -package apigen -o internal/transport/http/apigen/api.gen.go api/openapi.yaml
 tidy:         ## Привести в порядок go.mod
 	go mod tidy
+migrate-diff:   ## Сгенерировать миграцию из GORM-моделей (make migrate-diff NAME=init)
+	atlas migrate diff $(NAME) --env local
+migrate-apply:  ## Применить миграции к БД ($$PULSE_PG_DSN)
+	atlas migrate apply --env local --url "$(PULSE_PG_DSN)"
+migrate-status: ## Показать статус миграций
+	atlas migrate status --env local --url "$(PULSE_PG_DSN)"

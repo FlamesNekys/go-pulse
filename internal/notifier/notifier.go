@@ -36,7 +36,7 @@ func New(log *slog.Logger, comps *postgres.CompletionRepo, streaks *rediscache.S
 func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	var evt domain.CompletionCreated
 	if err := json.Unmarshal(value, &evt); err != nil {
-		n.log.Warn("notifier: bad event", "err", err)
+		n.log.WarnContext(ctx, "notifier: bad event", "err", err)
 		return nil // битое сообщение не реткаем бесконечно
 	}
 
@@ -48,9 +48,9 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	current := streak.Current(today, dates)
 
 	if err := n.streaks.Set(ctx, evt.HabitID, current); err != nil {
-		n.log.Warn("notifier: cache streak", "err", err)
+		n.log.WarnContext(ctx, "notifier: cache streak", "err", err)
 	}
-	n.log.Info("streak recomputed", "habitId", evt.HabitID, "streak", current)
+	n.log.InfoContext(ctx, "streak recomputed", "habitId", evt.HabitID, "streak", current)
 
 	if milestones[current] {
 		note := domain.NotificationRequested{
