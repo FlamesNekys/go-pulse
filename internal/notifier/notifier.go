@@ -56,7 +56,7 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	// Сохраняем отметку идемпотентно: ON CONFLICT (habit_id, local_date)
 	// в CompletionRepo.Upsert. Для события от REST это повторная запись
 	// тех же данных, для Telegram — единственный путь в БД.
-	comp := &domain.Completion{
+	comp := domain.Completion{
 		ID:        uuid.NewString(),
 		HabitID:   evt.HabitID,
 		UserID:    evt.UserID,

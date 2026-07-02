@@ -7,10 +7,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 )
 
@@ -35,21 +35,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	// экспонента E в минимальном big-endian представлении
-	eb := make([]byte, 4)
-	binary.BigEndian.PutUint32(eb, uint32(key.E))
-	i := 0
-	for i < len(eb)-1 && eb[i] == 0 {
-		i++
-	}
+	// E в минимальном big-endian; int64(key.E) — безопасное расширение, без uint32
+	eBytes := big.NewInt(int64(key.E)).Bytes()
 
 	jwks := map[string]any{"keys": []map[string]string{{
 		"kty": "RSA", "use": "sig", "alg": "RS256", "kid": kid,
 		"n": b64(key.N.Bytes()), // модуль
-		"e": b64(eb[i:]),        // экспонента (обычно AQAB = 65537)
+		"e": b64(eBytes),        // 65537 → [1,0,1] → "AQAB"
 	}}}
 	out, _ := json.MarshalIndent(jwks, "", " ")
-	if err := os.WriteFile("gateway/jwk.json", out, 0o644); err != nil {
+	if err := os.WriteFile("gateway/jwk.json", out, 0o644); err != nil { //nolint:gosec // публичный JWKS: 0644 намеренно, читается процессом гейтвея
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

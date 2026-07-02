@@ -79,9 +79,9 @@ func main() {
 
 	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
 	if ep := cfg.OTLPEndpoint; ep != "" {
-		shutdown, err := observability.InitTracer(ctx, "pulse-api", ep)
-		if err != nil {
-			log.Error("tracing", "err", err)
+		shutdown, initErr := observability.InitTracer(ctx, "pulse-api", ep)
+		if initErr != nil {
+			log.Error("tracing", "err", initErr)
 		} else {
 			defer func() {
 				_ = shutdown(context.Background())
@@ -100,8 +100,8 @@ func main() {
 
 	go func() {
 		log.Info("api listening", "addr", cfg.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("listen", "err", err)
+		if er := srv.ListenAndServe(); er != nil && !errors.Is(er, http.ErrServerClosed) {
+			log.Error("listen", "err", er)
 			stop()
 		}
 	}()
