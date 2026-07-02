@@ -28,3 +28,5 @@ migrate-apply:  ## Применить миграции к БД ($$PULSE_PG_DSN)
 	atlas migrate apply --env local --url "$(PULSE_PG_DSN)"
 migrate-status: ## Показать статус миграций
 	atlas migrate status --env local --url "$(PULSE_PG_DSN)"
+test-int:     ## Интеграционные тесты (нужен запущенный Docker)
+	go test -tags=integration ./... -count=1

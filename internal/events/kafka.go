@@ -132,7 +132,7 @@ func (c *KafkaConsumer) commit(ctx context.Context, m kafka.Message) error {
 
 // backoff — экспоненциальный: 200ms, 400, 800, 1.6s, 3.2s (потолок 5s).
 func backoff(attempt int) time.Duration {
-	d := time.Duration(1<<uint(attempt-1)) * 200 * time.Millisecond
+	d := time.Duration(1<<getUint(attempt-1)) * 200 * time.Millisecond
 	if d > 5*time.Second {
 		d = 5 * time.Second
 	}
@@ -144,4 +144,14 @@ func (c *KafkaConsumer) Close() error {
 		_ = c.dlq.Close()
 	}
 	return c.r.Close()
+}
+
+func getUint(v int) uint {
+	// Guard against negative numbers to prevent wrap-around
+	if v < 0 {
+		return 0
+	}
+
+	// gosec G115 is satisfied because the value is proven to be >= 0
+	return uint(v)
 }
