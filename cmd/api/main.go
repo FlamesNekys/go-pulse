@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/FlamesNekys/pulse-backend/internal/auth"
 	"github.com/FlamesNekys/pulse-backend/internal/config"
 	"github.com/FlamesNekys/pulse-backend/internal/events"
 	"github.com/FlamesNekys/pulse-backend/internal/logger"
@@ -75,7 +76,22 @@ func main() {
 	pub := events.NewKafkaPublisher(cfg.Kafka.Brokers, cfg.Kafka.CompletionsTopic)
 	defer func() { _ = pub.Close() }()
 
-	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(), rds.Idempotency(), pub, pg, rds, rds.Streaks())
+	// --- auth issuer ---
+	keys, err := auth.NewKeySet(cfg.Auth.KeyID, cfg.Auth.PrivateKeyPEM)
+	if err != nil {
+		log.Error("auth", "err", err)
+		os.Exit(1)
+	}
+	authSvc := auth.New(pg.Auth(), keys, auth.TokenParams{
+		Issuer:     cfg.Auth.Issuer,
+		Audience:   cfg.Auth.Audience,
+		RefreshTTL: cfg.Auth.RefreshTTL,
+		AccessTTL:  cfg.Auth.AccessTTL,
+	}, cfg.Telegram.BotToken)
+	authAPI := httpx.NewAuthAPI(log, authSvc, cfg.Auth.ServiceKey)
+
+	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(),
+		rds.Idempotency(), pub, pg, rds, rds.Streaks(), authAPI)
 
 	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
 	if ep := cfg.OTLPEndpoint; ep != "" {

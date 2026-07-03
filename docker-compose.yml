@@ -74,6 +74,7 @@ services:
       PULSE_REDIS_ADDR: "redis:6379"
       PULSE_KAFKA_BROKER: "kafka:9094"
       PULSE_ADMIN_ADDR: ":6060"
+      PULSE_AUTH_PRIVATE_KEY: "${PULSE_AUTH_PRIVATE_KEY:-}"
 
   pulse-notifier:
     build: {context: ., args: {SERVICE: notifier}}

@@ -72,6 +72,39 @@ func (s *Store) Completions() *CompletionRepo { return &CompletionRepo{db: s.db}
 
 // --- GORM-модели (persistence) отдельно от доменных типов ---
 
+// userModel — учётная запись. Identity приходит из внешнего провайдера
+// (OAuth/magic-link), проверенного BFF; бэкенд хранит только связку и профиль.
+type userModel struct {
+	ID       string `gorm:"primaryKey"`
+	Provider string `gorm:"uniqueIndex:uniq_provider_subject,priority:1"`
+	// "github" | "google" | "telegram" | "email"
+	Subject     string `gorm:"uniqueIndex:uniq_provider_subject,priority:2"` // стабильный id у провайдера
+	Email       string `gorm:"index"`
+	DisplayName string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (userModel) TableName() string {
+	return "users"
+}
+
+// refreshTokenModel — opaque refresh. Храним ТОЛЬКО SHA-256 хэш (hex), не сам токен.
+// FamilyID связывает цепочку ротаций: reuse одного звена => отзыв всей семьи.
+type refreshTokenModel struct {
+	ID        string     `gorm:"primaryKey"`
+	UserID    string     `gorm:"index"`
+	TokenHash string     `gorm:"uniqueIndex"` // hex(sha256(opaque))
+	FamilyID  string     `gorm:"index"`
+	ParentID  *string    // предыдущее звено ротации
+	ExpiresAt time.Time  `gorm:"index"`
+	UsedAt    *time.Time // проставляется при ротации (звено «потрачено»)
+	RevokedAt *time.Time // logout или family-revoke
+	CreatedAt time.Time
+}
+
+func (refreshTokenModel) TableName() string { return "refresh_tokens" }
+
 // habitModel — строка таблицы habits. Теги gorm задают ключи/индексы,
 // схему применяют миграции Atlas (`migrations/`), GORM-теги — источник для `atlas migrate diff`
 type habitModel struct {

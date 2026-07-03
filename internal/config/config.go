@@ -22,8 +22,20 @@ type Config struct {
 	Redis           Redis
 	Kafka           Kafka
 	Telegram        Telegram
+	Auth            Auth
 	JWTSecret       string
 	ShutdownTimeout time.Duration
+}
+
+// Auth — параметры эмитента токенов.
+type Auth struct {
+	PrivateKeyPEM string        // RS256 приватный ключ (PKCS#8 PEM) из секрета
+	KeyID         string        // kid текущего ключа (должен совпасть с JWKS/токеном)
+	Issuer        string        // iss, напр. "pulse-auth"
+	Audience      string        // aud, напр. "pulse-api"
+	AccessTTL     time.Duration // время жизни access-JWT
+	RefreshTTL    time.Duration // время жизни refresh
+	ServiceKey    string        // общий секрет канала /internal/auth/exchange
 }
 
 type Postgres struct {
@@ -81,11 +93,32 @@ func Load() (Config, error) {
 			BotToken:   getStr("PULSE_TG_BOT_TOKEN", ""),
 			WebhookURL: getStr("PULSE_TG_WEBHOOK_URL", ""),
 		},
+		Auth: Auth{
+			PrivateKeyPEM: loadKeyPEM(),
+			KeyID:         getStr("PULSE_AUTH_KID", "pulse-rs256-1"),
+			Issuer:        getStr("PULSE_AUTH_ISSUER", "pulse-auth"),
+			Audience:      getStr("PULSE_AUTH_AUDIENCE", "pulse-api"),
+			AccessTTL:     getDur("PULSE_AUTH_ACCESS_TTL", 5*time.Minute),
+			RefreshTTL:    getDur("PULSE_AUTH_REFRESH_TTL", 30*24*time.Hour),
+			ServiceKey:    getStr("PULSE_AUTH_SERVICE_KEY", "dev-only-insecure-service-key"),
+		},
 	}
 	if err := cfg.validateProd(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// loadKeyPEM берёт приватный ключ из PULSE_AUTH_PRIVATE_KEY (PEM целиком),
+// а в dev — из файла private.pem рядом с бинарём (его пишет cmd/genjwks).
+func loadKeyPEM() string {
+	if v := os.Getenv("PULSE_AUTH_PRIVATE_KEY"); v != "" {
+		return v
+	}
+	if b, err := os.ReadFile("private.pem"); err == nil {
+		return string(b)
+	}
+	return ""
 }
 
 // validateProd — fail-fast на dev-значения в прод-окружении.
@@ -99,6 +132,12 @@ func (c Config) validateProd() error {
 	}
 	if strings.Contains(c.Postgres.DSN, "sslmode=disable") {
 		errs = append(errs, errors.New("config: PULSE_PG_DSN must not use sslmode=disable in prod"))
+	}
+	if c.Auth.PrivateKeyPEM == "" {
+		errs = append(errs, errors.New("config: PULSE_AUTH_PRIVATE_KEY must be set in prod"))
+	}
+	if c.Auth.ServiceKey == "dev-only-insecure-service-key" {
+		errs = append(errs, errors.New("config: PULSE_AUTH_SERVICE_KEY must be set in prod"))
 	}
 	return errors.Join(errs...)
 }

@@ -17,6 +17,7 @@ import (
 // API держит зависимости обработчиков (через интерфейсы-порты).
 type API struct {
 	log     *slog.Logger
+	auth    *AuthAPI
 	habits  HabitStore
 	comps   CompletionStore
 	cache   Cache
@@ -38,8 +39,9 @@ func NewAPI(
 	pg Pinger,
 	rds Pinger,
 	streaks StreakReader,
+	auth *AuthAPI,
 ) *API {
-	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks}
+	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks, auth: auth}
 }
 
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
@@ -52,7 +54,19 @@ func (a *API) Router() http.Handler {
 
 	r.Get("/healthz", a.health) // liveness (без авторизации)
 	r.Get("/readyz", a.ready)
+	r.Get("/.well-known/jwks.json", a.auth.jwks) // публичный JWKS
 
+	// сервис↔сервис: не под withAuth, защищён X-Service-Key внутри хендлера
+	r.Post("/internal/auth/exchange", a.auth.exchange)
+
+	// публичные auth-роуты (refresh/logout/telegram — сами себя аутентифицируют)
+	r.Route("/v1/auth", func(r chi.Router) {
+		r.Post("/refresh", a.auth.refresh)
+		r.Post("/logout", a.auth.logout)
+		r.Post("/telegram", a.auth.telegram)
+	})
+
+	// бизнес-API — за X-User-Id от гейтвея
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(withAuth)
 		r.Get("/habits", a.listHabits)
