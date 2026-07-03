@@ -31,20 +31,21 @@ type nopPinger struct{}
 
 func (nopPinger) Ping(context.Context) error { return nil }
 
-// newTestAPI собирает API на in-memory сторе + реальном auth-эмитенте.
-// newAuthAPIForTest определён в auth_test.go (тот же пакет — файлы компилируются вместе).
+// newTestAPI собирает API на in-memory сторе (суб-сторы) + реальном auth-эмитенте.
 func newTestAPI(t *testing.T) (*API, *memory.Store) {
 	t.Helper()
 	store := memory.New()
-	// Порядок аргументов: log, habits, comps, cache, idem, pub, pg, rds, streaks, auth.
-	// memory.Store реализует HabitStore/CompletionStore/Cache/Idempotency сразу.
 	api := NewAPI(
 		slog.New(slog.DiscardHandler),
-		store, store, store, store,
+		store.Habits(),      // HabitStore
+		store.Completions(), // CompletionStore
+		store,               // Cache
+		store,               // Idempotency
 		memory.NopPublisher{},
 		nopPinger{}, nopPinger{},
 		fakeStreaks{},
 		newAuthAPIForTest(t),
+		store.Categories(), // CategoryStore
 	)
 	return api, store
 }
@@ -87,7 +88,7 @@ func TestListHabits_Empty(t *testing.T) {
 
 func TestListHabits_NonEmpty(t *testing.T) {
 	api, store := newTestAPI(t)
-	_ = store.Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
+	_ = store.Habits().Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
 
 	rec := do(t, api, http.MethodGet, "/v1/habits", "u1", "")
 	if rec.Code != http.StatusOK {
@@ -105,7 +106,7 @@ func TestListHabits_NonEmpty(t *testing.T) {
 // Чужая привычка не должна попадать в фид (скоуп по userID).
 func TestListHabits_ScopedByUser(t *testing.T) {
 	api, store := newTestAPI(t)
-	_ = store.Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
+	_ = store.Habits().Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
 
 	rec := do(t, api, http.MethodGet, "/v1/habits", "u2", "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
@@ -170,7 +171,7 @@ func TestCheckIn_HabitNotOwned(t *testing.T) {
 
 func TestCheckIn_OK_AndDuplicate(t *testing.T) {
 	api, store := newTestAPI(t)
-	_ = store.Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
+	_ = store.Habits().Create(context.Background(), domain.Habit{ID: "h1", UserID: "u1", Title: "Бег"})
 	body := `{"habitId":"h1","localDate":"2026-07-03","clientId":"c-1"}`
 
 	rec := do(t, api, http.MethodPost, "/v1/completions", "u1", body)

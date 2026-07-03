@@ -39,3 +39,13 @@ type Habit struct {
 
 // IsArchived — пример доменного метода: поведение живёт рядом с данными.
 func (h Habit) IsArchived() bool { return h.ArchivedAt != nil }
+
+// HabitPatch — частичное изменение привычки (nil-поле = не менять).
+type HabitPatch struct {
+	Title       *string
+	Emoji       *string
+	Color       *string
+	CategoryID  *string
+	Frequency   *Frequency
+	TargetCount *int
+}

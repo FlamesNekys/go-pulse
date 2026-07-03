@@ -1,8 +1,10 @@
-// Package memory — in-memory реализация портов HTTP-слоя.
+// Package memory — in-memory реализация портов HTTP-слоя (тест-дублёр).
 //
-// Используется в Phase 1 (REST работает end-to-end без БД/Redis/Kafka) и в
-// тестах. Один Store реализует сразу HabitStore, CompletionStore, Cache и
-// Idempotency. NopPublisher — паблишер-заглушка (до подключения Kafka).
+// Зеркалит postgres: бизнес-порты выдаются типизированными суб-сторами
+// (Habits/Completions/Categories), потому что ОДИН тип не может реализовать
+// HabitStore + CompletionStore + CategoryStore — у них конфликтуют имена
+// методов (Create/Update/Delete с разными сигнатурами). Cache и Idempotency
+// уникальны по именам и остаются на самом Store.
 package memory
 
 import (
@@ -17,8 +19,9 @@ import (
 // Store — потокобезопасное in-memory хранилище.
 type Store struct {
 	mu     sync.RWMutex
-	habits map[string][]domain.Habit    // userID -> привычки
-	comps  map[string]domain.Completion // "habitID|localDate" -> отметка
+	habits map[string][]domain.Habit    // userID -> привычки (порядок сохраняется)
+	comps  map[string]domain.Completion // "habitID|localDate" -> отметка (userID внутри)
+	cats   map[string][]domain.Category // userID -> категории
 	cache  map[string][]byte            // key -> JSON
 	idem   map[string]time.Time         // clientID -> срок жизни замка
 }
@@ -28,59 +31,219 @@ func New() *Store {
 	return &Store{
 		habits: map[string][]domain.Habit{},
 		comps:  map[string]domain.Completion{},
+		cats:   map[string][]domain.Category{},
 		cache:  map[string][]byte{},
 		idem:   map[string]time.Time{},
 	}
 }
 
+// --- суб-сторы (аналог postgres HabitRepo/CompletionRepo/CategoryRepo) ---
+
+// HabitStore реализует http.HabitStore.
+type HabitStore struct{ s *Store }
+
+// CompletionStore реализует http.CompletionStore.
+type CompletionStore struct{ s *Store }
+
+// CategoryStore реализует http.CategoryStore.
+type CategoryStore struct{ s *Store }
+
+func (s *Store) Habits() *HabitStore           { return &HabitStore{s} }
+func (s *Store) Completions() *CompletionStore { return &CompletionStore{s} }
+func (s *Store) Categories() *CategoryStore    { return &CategoryStore{s} }
+
 // --- HabitStore ---
 
-func (s *Store) ListActive(_ context.Context, userID string) ([]domain.Habit, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return append([]domain.Habit(nil), s.habits[userID]...), nil
+func (h *HabitStore) ListActive(_ context.Context, userID string) ([]domain.Habit, error) {
+	h.s.mu.RLock()
+	defer h.s.mu.RUnlock()
+	out := make([]domain.Habit, 0, len(h.s.habits[userID]))
+	for _, hb := range h.s.habits[userID] {
+		if hb.ArchivedAt == nil {
+			out = append(out, hb)
+		}
+	}
+	return out, nil
 }
 
-func (s *Store) Create(_ context.Context, h domain.Habit) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.habits[h.UserID] = append(s.habits[h.UserID], h)
+func (h *HabitStore) Create(_ context.Context, hb domain.Habit) error {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	h.s.habits[hb.UserID] = append(h.s.habits[hb.UserID], hb)
 	return nil
 }
 
-// Get возвращает привычку пользователя или domain.ErrNotFound.
-func (s *Store) Get(_ context.Context, userID, id string) (domain.Habit, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, h := range s.habits[userID] {
-		if h.ID == id {
-			return h, nil
+func (h *HabitStore) Get(_ context.Context, userID, id string) (domain.Habit, error) {
+	h.s.mu.RLock()
+	defer h.s.mu.RUnlock()
+	for _, hb := range h.s.habits[userID] {
+		if hb.ID == id {
+			return hb, nil
 		}
 	}
 	return domain.Habit{}, domain.ErrNotFound
 }
 
+func (h *HabitStore) Update(_ context.Context, userID, id string, p domain.HabitPatch) (domain.Habit, error) {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	list := h.s.habits[userID]
+	for i := range list {
+		if list[i].ID != id {
+			continue
+		}
+		if p.Title != nil {
+			list[i].Title = *p.Title
+		}
+		if p.Emoji != nil {
+			list[i].Emoji = *p.Emoji
+		}
+		if p.Color != nil {
+			list[i].Color = *p.Color
+		}
+		if p.CategoryID != nil {
+			list[i].CategoryID = p.CategoryID
+		}
+		if p.Frequency != nil {
+			list[i].Frequency = *p.Frequency
+		}
+		if p.TargetCount != nil {
+			list[i].TargetCount = *p.TargetCount
+		}
+		list[i].UpdatedAt = time.Now().UTC()
+		return list[i], nil
+	}
+	return domain.Habit{}, domain.ErrNotFound
+}
+
+func (h *HabitStore) Archive(_ context.Context, userID, id string) error {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	list := h.s.habits[userID]
+	for i := range list {
+		if list[i].ID == id {
+			now := time.Now().UTC()
+			list[i].ArchivedAt = &now
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (h *HabitStore) Delete(_ context.Context, userID, id string) error {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	list := h.s.habits[userID]
+	for i := range list {
+		if list[i].ID == id {
+			h.s.habits[userID] = append(list[:i], list[i+1:]...)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (h *HabitStore) Reorder(_ context.Context, userID string, orderedIDs []string) error {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	pos := make(map[string]int, len(orderedIDs))
+	for i, id := range orderedIDs {
+		pos[id] = i
+	}
+	list := h.s.habits[userID]
+	for i := range list {
+		if p, ok := pos[list[i].ID]; ok {
+			list[i].Position = p
+		}
+	}
+	return nil
+}
+
 // --- CompletionStore ---
 
-func (s *Store) Upsert(_ context.Context, c domain.Completion) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.comps[c.HabitID+"|"+c.LocalDate] = c
+func (c *CompletionStore) Upsert(_ context.Context, comp domain.Completion) error {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	c.s.comps[comp.HabitID+"|"+comp.LocalDate] = comp
 	return nil
 }
 
-func (s *Store) Delete(_ context.Context, _ /*userID*/, habitID, localDate string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (c *CompletionStore) Delete(_ context.Context, userID, habitID, localDate string) error {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
 	key := habitID + "|" + localDate
-	if _, ok := s.comps[key]; !ok {
+	cur, ok := c.s.comps[key]
+	if !ok || cur.UserID != userID {
 		return domain.ErrNotFound
 	}
-	delete(s.comps, key)
+	delete(c.s.comps, key)
 	return nil
 }
 
-// --- Cache (cache-aside) ---
+func (c *CompletionStore) Range(_ context.Context, userID, habitID, from, to string) ([]domain.Completion, error) {
+	c.s.mu.RLock()
+	defer c.s.mu.RUnlock()
+	out := make([]domain.Completion, 0)
+	for _, comp := range c.s.comps {
+		if comp.UserID != userID {
+			continue
+		}
+		if habitID != "" && comp.HabitID != habitID {
+			continue
+		}
+		if comp.LocalDate < from || comp.LocalDate > to { // YYYY-MM-DD сравнивается лексикографически
+			continue
+		}
+		out = append(out, comp)
+	}
+	return out, nil
+}
+
+// --- CategoryStore ---
+
+func (c *CategoryStore) List(_ context.Context, userID string) ([]domain.Category, error) {
+	c.s.mu.RLock()
+	defer c.s.mu.RUnlock()
+	return append([]domain.Category(nil), c.s.cats[userID]...), nil
+}
+
+func (c *CategoryStore) Create(_ context.Context, cat domain.Category) error {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	c.s.cats[cat.UserID] = append(c.s.cats[cat.UserID], cat)
+	return nil
+}
+
+func (c *CategoryStore) Update(_ context.Context, userID, id, name, color string) (domain.Category, error) {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	list := c.s.cats[userID]
+	for i := range list {
+		if list[i].ID == id {
+			list[i].Name = name
+			list[i].Color = color
+			list[i].UpdatedAt = time.Now().UTC()
+			return list[i], nil
+		}
+	}
+	return domain.Category{}, domain.ErrNotFound
+}
+
+func (c *CategoryStore) Delete(_ context.Context, userID, id string) error {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	list := c.s.cats[userID]
+	for i := range list {
+		if list[i].ID == id {
+			c.s.cats[userID] = append(list[:i], list[i+1:]...)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+// --- Cache (cache-aside) — на самом Store ---
+
 func (s *Store) GetJSON(_ context.Context, key string, dst any) (bool, error) {
 	s.mu.RLock()
 	b, ok := s.cache[key]
@@ -114,20 +277,19 @@ func (s *Store) Del(_ context.Context, keys ...string) error {
 	return nil
 }
 
-// --- Idempotency ---
+// --- Idempotency — на самом Store ---
 
 func (s *Store) Acquire(_ context.Context, clientID string, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	if exp, ok := s.idem[clientID]; ok && now.Before(exp) {
-		return false, nil // замок ещё жив — это повтор
+		return false, nil
 	}
 	s.idem[clientID] = now.Add(ttl)
 	return true, nil
 }
 
-// Confirm продлевает замок до полного окна (симметрия с Redis-реализацией).
 func (s *Store) Confirm(_ context.Context, clientID string, ttl time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,7 +297,6 @@ func (s *Store) Confirm(_ context.Context, clientID string, ttl time.Duration) e
 	return nil
 }
 
-// Release снимает замок при неуспехе записи.
 func (s *Store) Release(_ context.Context, clientID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,7 +304,7 @@ func (s *Store) Release(_ context.Context, clientID string) error {
 	return nil
 }
 
-// NopPublisher — паблишер-заглушка: ничего не публикует (Phase 1, до Kafka).
+// NopPublisher — паблишер-заглушка.
 type NopPublisher struct{}
 
 func (NopPublisher) Publish(_ context.Context, _ string, _ any) error { return nil }

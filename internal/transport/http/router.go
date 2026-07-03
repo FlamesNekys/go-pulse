@@ -26,6 +26,7 @@ type API struct {
 	pg      Pinger // для readiness-пробы /readyz
 	rds     Pinger // для readiness-пробы /readyz
 	streaks StreakReader
+	cats    CategoryStore
 }
 
 // NewAPI — конструктор с явными зависимостями (любые реализации портов).
@@ -40,8 +41,9 @@ func NewAPI(
 	rds Pinger,
 	streaks StreakReader,
 	auth *AuthAPI,
+	cats CategoryStore,
 ) *API {
-	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks, auth: auth}
+	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks, auth: auth, cats: cats}
 }
 
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
@@ -69,10 +71,32 @@ func (a *API) Router() http.Handler {
 	// бизнес-API — за X-User-Id от гейтвея
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(withAuth)
-		r.Get("/habits", a.listHabits)
-		r.Post("/habits", a.createHabit)
-		r.Post("/completions", a.checkIn)
-		r.Delete("/completions", a.uncheck)
+
+		r.Route("/habits", func(r chi.Router) {
+			r.Get("/", a.listHabits)
+			r.Post("/", a.createHabit)
+			r.Put("/reorder", a.reorderHabits)
+			r.Route("/{id}", func(r chi.Router) {
+				r.Patch("/", a.patchHabit)
+				r.Delete("/", a.deleteHabit)
+				r.Post("/archive", a.archiveHabit)
+				r.Get("/streak", a.habitStreak)
+			})
+		})
+
+		r.Route("/completions", func(r chi.Router) {
+			r.Get("/", a.listCompletions)
+			r.Post("/", a.checkIn)
+			r.Delete("/", a.uncheck)
+			r.Post("/batch", a.batchCheckIn)
+		})
+
+		r.Route("/categories", func(r chi.Router) {
+			r.Get("/", a.listCategories)
+			r.Post("/", a.createCategory)
+			r.Patch("/{id}", a.updateCategory)
+			r.Delete("/{id}", a.deleteCategory)
+		})
 	})
 	return r
 }

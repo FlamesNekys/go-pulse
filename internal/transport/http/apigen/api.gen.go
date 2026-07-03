@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
@@ -59,6 +60,26 @@ func (e FrequencyKind) Valid() bool {
 	}
 }
 
+// BatchCheckInRequest defines model for BatchCheckInRequest.
+type BatchCheckInRequest struct {
+	Items []CheckInRequest `json:"items"`
+}
+
+// Category defines model for Category.
+type Category struct {
+	Color    *string `json:"color,omitempty"`
+	Id       string  `json:"id"`
+	Name     string  `json:"name"`
+	Position int     `json:"position"`
+}
+
+// CategoryCreateRequest defines model for CategoryCreateRequest.
+type CategoryCreateRequest struct {
+	Color    *string `json:"color,omitempty"`
+	Name     string  `json:"name"`
+	Position *int    `json:"position,omitempty"`
+}
+
 // CheckInRequest defines model for CheckInRequest.
 type CheckInRequest struct {
 	ClientId  string                `json:"clientId"`
@@ -96,13 +117,31 @@ type FrequencyKind string
 
 // Habit defines model for Habit.
 type Habit struct {
-	Color       *string   `json:"color,omitempty"`
-	Emoji       *string   `json:"emoji,omitempty"`
-	Frequency   Frequency `json:"frequency"`
-	Id          string    `json:"id"`
-	Streak      int       `json:"streak"`
-	TargetCount int       `json:"targetCount"`
-	Title       string    `json:"title"`
+	ArchivedAt  *time.Time `json:"archivedAt,omitempty"`
+	CategoryId  *string    `json:"categoryId,omitempty"`
+	Color       *string    `json:"color,omitempty"`
+	Emoji       *string    `json:"emoji,omitempty"`
+	Frequency   Frequency  `json:"frequency"`
+	Id          string     `json:"id"`
+	Position    *int       `json:"position,omitempty"`
+	Streak      int        `json:"streak"`
+	TargetCount int        `json:"targetCount"`
+	Title       string     `json:"title"`
+}
+
+// ReorderRequest defines model for ReorderRequest.
+type ReorderRequest struct {
+	Order []string `json:"order"`
+}
+
+// UpdateHabitRequest defines model for UpdateHabitRequest.
+type UpdateHabitRequest struct {
+	CategoryId  *string    `json:"categoryId,omitempty"`
+	Color       *string    `json:"color,omitempty"`
+	Emoji       *string    `json:"emoji,omitempty"`
+	Frequency   *Frequency `json:"frequency,omitempty"`
+	TargetCount *int       `json:"targetCount,omitempty"`
+	Title       *string    `json:"title,omitempty"`
 }
 
 // NotFound defines model for NotFound.
@@ -123,29 +162,74 @@ type UncheckParams struct {
 	LocalDate string `form:"localDate" json:"localDate"`
 }
 
+// CreateCategoryJSONRequestBody defines body for CreateCategory for application/json ContentType.
+type CreateCategoryJSONRequestBody = CategoryCreateRequest
+
+// UpdateCategoryJSONRequestBody defines body for UpdateCategory for application/json ContentType.
+type UpdateCategoryJSONRequestBody = CategoryCreateRequest
+
 // CheckInJSONRequestBody defines body for CheckIn for application/json ContentType.
 type CheckInJSONRequestBody = CheckInRequest
 
+// BatchCheckInJSONRequestBody defines body for BatchCheckIn for application/json ContentType.
+type BatchCheckInJSONRequestBody = BatchCheckInRequest
+
 // CreateHabitJSONRequestBody defines body for CreateHabit for application/json ContentType.
 type CreateHabitJSONRequestBody = CreateHabitRequest
+
+// ReorderHabitsJSONRequestBody defines body for ReorderHabits for application/json ContentType.
+type ReorderHabitsJSONRequestBody = ReorderRequest
+
+// PatchHabitJSONRequestBody defines body for PatchHabit for application/json ContentType.
+type PatchHabitJSONRequestBody = UpdateHabitRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// Liveness probe
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
+	// Список категорий
+	// (GET /v1/categories)
+	ListCategories(w http.ResponseWriter, r *http.Request)
+	// Создать категорию
+	// (POST /v1/categories)
+	CreateCategory(w http.ResponseWriter, r *http.Request)
+	// Удалить категорию
+	// (DELETE /v1/categories/{id})
+	DeleteCategory(w http.ResponseWriter, r *http.Request, id string)
+	// Изменить категорию
+	// (PATCH /v1/categories/{id})
+	UpdateCategory(w http.ResponseWriter, r *http.Request, id string)
 	// Снять отметку
 	// (DELETE /v1/completions)
 	Uncheck(w http.ResponseWriter, r *http.Request, params UncheckParams)
 	// Отметить выполнение (идемпотентно по clientId)
 	// (POST /v1/completions)
 	CheckIn(w http.ResponseWriter, r *http.Request)
+	// Пакетная досылка чек-инов (офлайн-очередь)
+	// (POST /v1/completions/batch)
+	BatchCheckIn(w http.ResponseWriter, r *http.Request)
 	// Список активных привычек пользователя
 	// (GET /v1/habits)
 	ListHabits(w http.ResponseWriter, r *http.Request)
 	// Создать привычку
 	// (POST /v1/habits)
 	CreateHabit(w http.ResponseWriter, r *http.Request)
+	// Изменить порядок привычек
+	// (PUT /v1/habits/reorder)
+	ReorderHabits(w http.ResponseWriter, r *http.Request)
+	// Удалить привычку
+	// (DELETE /v1/habits/{id})
+	DeleteHabit(w http.ResponseWriter, r *http.Request, id string)
+	// Частично изменить привычку
+	// (PATCH /v1/habits/{id})
+	PatchHabit(w http.ResponseWriter, r *http.Request, id string)
+	// Архивировать привычку
+	// (POST /v1/habits/{id}/archive)
+	ArchiveHabit(w http.ResponseWriter, r *http.Request, id string)
+	// Текущий стрик привычки
+	// (GET /v1/habits/{id}/streak)
+	HabitStreak(w http.ResponseWriter, r *http.Request, id string)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -155,6 +239,30 @@ type Unimplemented struct{}
 // Liveness probe
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Список категорий
+// (GET /v1/categories)
+func (_ Unimplemented) ListCategories(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Создать категорию
+// (POST /v1/categories)
+func (_ Unimplemented) CreateCategory(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Удалить категорию
+// (DELETE /v1/categories/{id})
+func (_ Unimplemented) DeleteCategory(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Изменить категорию
+// (PATCH /v1/categories/{id})
+func (_ Unimplemented) UpdateCategory(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -170,6 +278,12 @@ func (_ Unimplemented) CheckIn(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Пакетная досылка чек-инов (офлайн-очередь)
+// (POST /v1/completions/batch)
+func (_ Unimplemented) BatchCheckIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Список активных привычек пользователя
 // (GET /v1/habits)
 func (_ Unimplemented) ListHabits(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +293,36 @@ func (_ Unimplemented) ListHabits(w http.ResponseWriter, r *http.Request) {
 // Создать привычку
 // (POST /v1/habits)
 func (_ Unimplemented) CreateHabit(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Изменить порядок привычек
+// (PUT /v1/habits/reorder)
+func (_ Unimplemented) ReorderHabits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Удалить привычку
+// (DELETE /v1/habits/{id})
+func (_ Unimplemented) DeleteHabit(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Частично изменить привычку
+// (PATCH /v1/habits/{id})
+func (_ Unimplemented) PatchHabit(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Архивировать привычку
+// (POST /v1/habits/{id}/archive)
+func (_ Unimplemented) ArchiveHabit(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Текущий стрик привычки
+// (GET /v1/habits/{id}/streak)
+func (_ Unimplemented) HabitStreak(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -196,6 +340,110 @@ func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealthz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCategories operation middleware
+func (siw *ServerInterfaceWrapper) ListCategories(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCategories(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCategory operation middleware
+func (siw *ServerInterfaceWrapper) CreateCategory(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCategory(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCategory operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCategory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateCategory operation middleware
+func (siw *ServerInterfaceWrapper) UpdateCategory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateCategory(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -277,6 +525,26 @@ func (siw *ServerInterfaceWrapper) CheckIn(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// BatchCheckIn operation middleware
+func (siw *ServerInterfaceWrapper) BatchCheckIn(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BatchCheckIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListHabits operation middleware
 func (siw *ServerInterfaceWrapper) ListHabits(w http.ResponseWriter, r *http.Request) {
 
@@ -308,6 +576,154 @@ func (siw *ServerInterfaceWrapper) CreateHabit(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateHabit(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReorderHabits operation middleware
+func (siw *ServerInterfaceWrapper) ReorderHabits(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReorderHabits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteHabit operation middleware
+func (siw *ServerInterfaceWrapper) DeleteHabit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteHabit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchHabit operation middleware
+func (siw *ServerInterfaceWrapper) PatchHabit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchHabit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveHabit operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveHabit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveHabit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HabitStreak operation middleware
+func (siw *ServerInterfaceWrapper) HabitStreak(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HabitStreak(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -434,16 +850,46 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/healthz", wrapper.GetHealthz)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/categories", wrapper.ListCategories)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/categories", wrapper.CreateCategory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/categories/{id}", wrapper.DeleteCategory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/categories/{id}", wrapper.UpdateCategory)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/v1/completions", wrapper.Uncheck)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/completions", wrapper.CheckIn)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/completions/batch", wrapper.BatchCheckIn)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/habits", wrapper.ListHabits)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/habits", wrapper.CreateHabit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/habits/reorder", wrapper.ReorderHabits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/habits/{id}", wrapper.DeleteHabit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/habits/{id}", wrapper.PatchHabit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/habits/{id}/archive", wrapper.ArchiveHabit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/habits/{id}/streak", wrapper.HabitStreak)
 	})
 
 	return r

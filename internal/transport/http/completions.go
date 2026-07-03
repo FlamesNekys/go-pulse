@@ -12,7 +12,7 @@ import (
 )
 
 // checkIn — POST /v1/completions. Идемпотентность по clientId через Redis +
-// ON CONFLICT в БД, после успеха публикуем событие в шину.
+// ON CONFLICT в БД, после успеха публикуем событие в шину. Статусы возвращает по результату applyCheckIn.
 func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	uid := userID(ctx)
@@ -22,82 +22,19 @@ func (a *API) checkIn(w http.ResponseWriter, r *http.Request) {
 		writeDecodeError(w, err)
 		return
 	}
-	if req.HabitID == "" || req.LocalDate == "" || req.ClientID == "" {
-		writeError(w, http.StatusUnprocessableEntity, "habitId, localDate, clientId required")
-		return
-	}
-	if req.Status == "" {
-		req.Status = string(domain.StatusDone)
-	}
-	if req.Value <= 0 {
-		req.Value = 1
-	}
-	if _, err := a.habits.Get(ctx, uid, req.HabitID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "habit not found")
-			return
-		}
-		a.log.ErrorContext(ctx, "checkIn habit lookup", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-
-	// 1) Идемпотентность: короткий замок на время обработки.
-	fresh, err := a.idem.Acquire(ctx, req.ClientID, 30*time.Second)
-	if err != nil {
-		a.log.ErrorContext(ctx, "idempotency", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if !fresh {
+	switch res := a.applyCheckIn(ctx, uid, req); res.status {
+	case "created":
+		_ = a.cache.Del(ctx, "feed:habits:"+uid)
+		writeJSON(w, http.StatusCreated, map[string]string{"id": res.id})
+	case "duplicate":
 		w.WriteHeader(http.StatusNoContent) // повтор — тихо подтверждаем
-		return
+	case "notfound":
+		writeError(w, http.StatusNotFound, "habit not found")
+	case "invalid":
+		writeError(w, http.StatusUnprocessableEntity, "habitId, localDate, clientId required")
+	default: // "error"
+		writeError(w, http.StatusInternalServerError, "internal server error")
 	}
-
-	// 2) Пишем в БД (upsert идемпотентен и на уровне ключа habit+date).
-	c := domain.Completion{
-		ID:        uuid.NewString(),
-		HabitID:   req.HabitID,
-		UserID:    uid,
-		LocalDate: req.LocalDate,
-		Value:     req.Value,
-		Status:    domain.CompletionStatus(req.Status),
-		Note:      req.Note,
-		ClientID:  req.ClientID,
-		CreatedAt: time.Now().UTC(),
-	}
-	if err := a.comps.Upsert(ctx, c); err != nil {
-		// Инвариант: замок не должен пережить неуспешную запись.
-		if relErr := a.idem.Release(ctx, req.ClientID); relErr != nil {
-			a.log.ErrorContext(ctx, "idempotency release", "err", relErr)
-		}
-		a.log.ErrorContext(ctx, "checkIn upsert", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	// Запись удалась — фиксируем идемпотентность на полное окно.
-	if err := a.idem.Confirm(ctx, req.ClientID, 24*time.Hour); err != nil {
-		a.log.WarnContext(ctx, "idempotency confirm", "err", err) // не критично: страхует upsert по (habit_id, local_date)
-	}
-	_ = a.cache.Del(ctx, "feed:habits:"+uid)
-
-	// 3) Публикуем доменное событие (fire-and-forget относительно ответа).
-	evt := domain.CompletionCreated{
-		HabitID:   c.HabitID,
-		UserID:    c.UserID,
-		LocalDate: c.LocalDate,
-		Status:    string(c.Status),
-		Value:     c.Value,
-		Note:      c.Note,
-		At:        c.CreatedAt,
-	}
-	pubCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := a.pub.Publish(pubCtx, c.HabitID, evt); err != nil {
-		a.log.WarnContext(ctx, "publish completion", "err", err) // не валим ответ из-за шины
-	}
-
-	writeJSON(w, http.StatusCreated, map[string]string{"id": c.ID})
 }
 
 // uncheck — DELETE /v1/completions?habitId=..&localDate=..
@@ -123,4 +60,121 @@ func (a *API) uncheck(w http.ResponseWriter, r *http.Request) {
 	_ = a.cache.Del(ctx, "feed:habits:"+uid)
 	_ = a.cache.Del(ctx, "streak:"+habitID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// listCompletions — GET /v1/completions?from=YYYY-MM-DD&to=YYYY-MM-DD&habitId=...
+func (a *API) listCompletions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	uid := userID(ctx)
+	from := r.URL.Query().Get("from")
+	to := r.URL.Query().Get("to")
+	habitID := r.URL.Query().Get("habitId") // опционально
+	if from == "" || to == "" {
+		writeError(w, http.StatusUnprocessableEntity, "from and to required")
+		return
+	}
+	rows, err := a.comps.Range(ctx, uid, habitID, from, to)
+	if err != nil {
+		a.log.ErrorContext(ctx, "list completions", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	out := make([]completionDTO, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, toCompletionDTO(c))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// batchCheckIn — POST /v1/completions/batch. Досылка офлайн-очереди.
+// Каждый элемент проходит те же инварианты, что и одиночный checkIn.
+// Возвращаем список результатов (id/ok/skipped) — клиент чистит outbox по нему.
+func (a *API) batchCheckIn(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	uid := userID(ctx)
+	var req batchCheckInReq
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	const maxBatch = 100
+	if len(req.Items) == 0 || len(req.Items) > maxBatch {
+		writeError(w, http.StatusUnprocessableEntity, "items 1..100 required")
+		return
+	}
+
+	type result struct {
+		ClientID string `json:"clientId"`
+		Status   string `json:"status"` // "created" | "duplicate" | "notfound" | "invalid" | "error"
+		ID       string `json:"id,omitempty"`
+	}
+	results := make([]result, 0, len(req.Items))
+
+	for _, it := range req.Items {
+		res := a.applyCheckIn(ctx, uid, it)
+		results = append(results, result{
+			ClientID: it.ClientID,
+			Status:   res.status,
+			ID:       res.id,
+		})
+	}
+	_ = a.cache.Del(ctx, "feed:habits:"+uid)
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+type checkInResult struct {
+	status string // "created" | "duplicate" | "notfound" | "invalid" | "error"
+	id     string
+}
+
+// applyCheckIn — общее ядро: владение → идемпотентность (скоуп userId) → upsert → событие.
+func (a *API) applyCheckIn(ctx context.Context, uid string, req checkInReq) checkInResult {
+	if req.HabitID == "" || req.LocalDate == "" || req.ClientID == "" {
+		return checkInResult{status: "invalid"}
+	}
+	if req.Status == "" {
+		req.Status = string(domain.StatusDone)
+	}
+	if req.Value <= 0 {
+		req.Value = 1
+	}
+	if _, err := a.habits.Get(ctx, uid, req.HabitID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return checkInResult{status: "notfound"} // чужой/несуществующий habit → 404
+		}
+		return checkInResult{status: "error"}
+	}
+	// Идемпотентный ключ со скоупом пользователя: idem:{uid}:{clientId}.
+	idemKey := uid + ":" + req.ClientID
+	fresh, err := a.idem.Acquire(ctx, idemKey, 30*time.Second)
+	if err != nil {
+		return checkInResult{status: "error"}
+	}
+	if !fresh {
+		return checkInResult{status: "duplicate"}
+	}
+	c := domain.Completion{
+		ID: uuid.NewString(), HabitID: req.HabitID, UserID: uid, LocalDate: req.LocalDate,
+		Value: req.Value, Status: domain.CompletionStatus(req.Status), Note: req.Note,
+		ClientID: req.ClientID, CreatedAt: time.Now().UTC(),
+	}
+	if err := a.comps.Upsert(ctx, c); err != nil {
+		if relErr := a.idem.Release(ctx, idemKey); relErr != nil {
+			a.log.ErrorContext(ctx, "idempotency release", "err", relErr)
+		}
+		return checkInResult{status: "error"}
+	}
+	if err := a.idem.Confirm(ctx, idemKey, 24*time.Hour); err != nil {
+		a.log.WarnContext(ctx, "idempotency confirm", "err", err)
+	}
+	evt := domain.CompletionCreated{
+		HabitID: c.HabitID, UserID: c.UserID, LocalDate: c.LocalDate,
+		Status: string(c.Status), Value: c.Value, Note: c.Note, At: c.CreatedAt,
+	}
+	pubCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := a.pub.Publish(pubCtx, c.HabitID, evt); err != nil {
+		a.log.WarnContext(ctx, "publish completion", "err", err)
+	}
+	return checkInResult{status: "created", id: c.ID}
 }

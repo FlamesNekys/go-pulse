@@ -19,12 +19,27 @@ type HabitStore interface {
 	// Get возвращает привычку по (id, userID) или domain.ErrNotFound.
 	// Инвариант: HTTP-слой никогда не оперирует привычкой чужого пользователя.
 	Get(ctx context.Context, userID, id string) (domain.Habit, error)
+	Update(ctx context.Context, userID, id string, p domain.HabitPatch) (domain.Habit, error)
+	Archive(ctx context.Context, userID, id string) error
+	Delete(ctx context.Context, userID, id string) error
+	Reorder(ctx context.Context, userID string, orderedIDs []string) error
 }
 
 // CompletionStore — операции с отметками, нужные HTTP-слою.
 type CompletionStore interface {
 	Upsert(ctx context.Context, c domain.Completion) error
 	Delete(ctx context.Context, userID, habitID, localDate string) error
+	// Range возвращает отметки пользователя за [from, to] (включительно),
+	// опционально по одной привычке (habitID == "" → по всем).
+	Range(ctx context.Context, userID, habitID, from, to string) ([]domain.Completion, error)
+}
+
+// CategoryStore — CRUD категорий.
+type CategoryStore interface {
+	List(ctx context.Context, userID string) ([]domain.Category, error)
+	Create(ctx context.Context, c domain.Category) error
+	Update(ctx context.Context, userID, id, name, color string) (domain.Category, error)
+	Delete(ctx context.Context, userID, id string) error
 }
 
 // Cache — кэш произвольных JSON-значений (cache-aside).

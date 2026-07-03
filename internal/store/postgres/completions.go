@@ -51,6 +51,35 @@ func (r *CompletionRepo) RecentDates(ctx context.Context, habitID string, limit 
 	return dates, nil
 }
 
+// Range возвращает отметки пользователя за диапазон дат (включительно).
+// Строки-даты сравниваются лексикографически — для формата YYYY-MM-DD это корректно.
+func (r *CompletionRepo) Range(ctx context.Context, userID, habitID, from, to string) ([]domain.Completion, error) {
+	q := r.db.WithContext(ctx).
+		Where("user_id = ? AND local_date >= ? AND local_date <= ?", userID, from, to)
+	if habitID != "" {
+		q = q.Where("habit_id = ?", habitID)
+	}
+	var models []completionModel
+	if err := q.Order("local_date desc").Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("completions: range: %w", err)
+	}
+	out := make([]domain.Completion, 0, len(models))
+	for _, m := range models {
+		out = append(out, domain.Completion{
+			ID:        m.ID,
+			HabitID:   m.HabitID,
+			UserID:    m.UserID,
+			LocalDate: m.LocalDate,
+			Value:     m.Value,
+			Status:    domain.CompletionStatus(m.Status),
+			Note:      m.Note,
+			ClientID:  m.ClientID,
+			CreatedAt: m.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
 // Delete снимает отметку. Возвращает ErrNotFound, если строки не было.
 func (r *CompletionRepo) Delete(ctx context.Context, userID, habitID, localDate string) error {
 	res := r.db.WithContext(ctx).

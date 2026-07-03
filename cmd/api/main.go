@@ -91,7 +91,7 @@ func main() {
 	authAPI := httpx.NewAuthAPI(log, authSvc, cfg.Auth.ServiceKey)
 
 	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(),
-		rds.Idempotency(), pub, pg, rds, rds.Streaks(), authAPI)
+		rds.Idempotency(), pub, pg, rds, rds.Streaks(), authAPI, pg.Categories())
 
 	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
 	if ep := cfg.OTLPEndpoint; ep != "" {

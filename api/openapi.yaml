@@ -66,6 +66,74 @@ paths:
       responses:
         '204': { description: Удалено }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/habits/reorder:
+    put:
+      summary: Изменить порядок привычек
+      operationId: reorderHabits
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReorderRequest' } } }
+      responses: { '204': { description: OK } }
+  /v1/habits/{id}:
+    patch:
+      summary: Частично изменить привычку
+      operationId: patchHabit
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateHabitRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Habit' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Удалить привычку
+      operationId: deleteHabit
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses: { '204': { description: Удалено }, '404': { $ref: '#/components/responses/NotFound' } }
+  /v1/habits/{id}/archive:
+    post:
+      summary: Архивировать привычку
+      operationId: archiveHabit
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses: { '204': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+  /v1/habits/{id}/streak:
+    get:
+      summary: Текущий стрик привычки
+      operationId: habitStreak
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { streak: { type: integer } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/completions/batch:
+    post:
+      summary: Пакетная досылка чек-инов (офлайн-очередь)
+      operationId: batchCheckIn
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/BatchCheckInRequest' } } }
+      responses: { '200': { description: Результаты по каждому элементу } }
+  /v1/categories:
+    get:
+      summary: Список категорий
+      operationId: listCategories
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Category' } } } } } }
+    post:
+      summary: Создать категорию
+      operationId: createCategory
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryCreateRequest' } } } }
+      responses: { '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Category' } } } } }
+  /v1/categories/{id}:
+    patch:
+      summary: Изменить категорию
+      operationId: updateCategory
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryCreateRequest' } } } }
+      responses: { '200': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+    delete:
+      summary: Удалить категорию
+      operationId: deleteCategory
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses: { '204': { description: Удалено }, '404': { $ref: '#/components/responses/NotFound' } }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -77,17 +145,61 @@ components:
         kind: { type: string, enum: [daily, weekly_n, custom_days] }
         n: { type: integer }
         daysMask: { type: integer }
-    Habit:
+    Habit: # добавь поля к существующей схеме
       type: object
-      required: [id, title, frequency, targetCount, streak]
+      required: [ id, title, frequency, targetCount, streak ]
       properties:
         id: { type: string }
         title: { type: string }
         emoji: { type: string }
         color: { type: string }
+        categoryId: { type: string, nullable: true }
         frequency: { $ref: '#/components/schemas/Frequency' }
         targetCount: { type: integer }
+        position: { type: integer }
+        archivedAt: { type: string, format: date-time, nullable: true }
         streak: { type: integer }
+    UpdateHabitRequest:
+      type: object
+      properties:
+        title: { type: string }
+        emoji: { type: string }
+        color: { type: string }
+        categoryId: { type: string, nullable: true }
+        frequency: { $ref: '#/components/schemas/Frequency' }
+        targetCount: { type: integer }
+    ReorderRequest:
+      type: object
+      required: [ order ]
+      properties: { order: { type: array, items: { type: string } } }
+    Completion:
+      type: object
+      required: [ habitId, localDate, status, value ]
+      properties:
+        habitId: { type: string }
+        localDate: { type: string, example: '2026-06-15' }
+        status: { type: string, enum: [ done, partial, skipped ] }
+        value: { type: integer }
+        note: { type: string }
+    BatchCheckInRequest:
+      type: object
+      required: [ items ]
+      properties: { items: { type: array, items: { $ref: '#/components/schemas/CheckInRequest' } } }
+    Category:
+      type: object
+      required: [ id, name, position ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { type: string }
+        position: { type: integer }
+    CategoryCreateRequest:
+      type: object
+      required: [ name ]
+      properties:
+        name: { type: string, minLength: 1 }
+        color: { type: string }
+        position: { type: integer }
     CreateHabitRequest:
       type: object
       required: [title, frequency]

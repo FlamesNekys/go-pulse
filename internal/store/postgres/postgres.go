@@ -141,6 +141,18 @@ type completionModel struct {
 
 func (completionModel) TableName() string { return "completions" }
 
+type categoryModel struct {
+	ID        string `gorm:"primaryKey"`
+	UserID    string `gorm:"index"`
+	Name      string
+	Color     string
+	Position  int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (categoryModel) TableName() string { return "categories" }
+
 // --- мапперы domain <-> model ---
 
 func toHabitModel(h domain.Habit) (habitModel, error) {
