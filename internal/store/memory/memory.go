@@ -24,6 +24,7 @@ type Store struct {
 	cats   map[string][]domain.Category // userID -> категории
 	cache  map[string][]byte            // key -> JSON
 	idem   map[string]time.Time         // clientID -> срок жизни замка
+	shares map[string]domain.HabitShare // shareID -> связь
 }
 
 // New создаёт пустое хранилище.
@@ -34,6 +35,7 @@ func New() *Store {
 		cats:   map[string][]domain.Category{},
 		cache:  map[string][]byte{},
 		idem:   map[string]time.Time{},
+		shares: map[string]domain.HabitShare{},
 	}
 }
 
@@ -48,9 +50,13 @@ type CompletionStore struct{ s *Store }
 // CategoryStore реализует http.CategoryStore.
 type CategoryStore struct{ s *Store }
 
+// ShareStore реализует http.ShareStore.
+type ShareStore struct{ s *Store }
+
 func (s *Store) Habits() *HabitStore           { return &HabitStore{s} }
 func (s *Store) Completions() *CompletionStore { return &CompletionStore{s} }
 func (s *Store) Categories() *CategoryStore    { return &CategoryStore{s} }
+func (s *Store) Shares() *ShareStore           { return &ShareStore{s} }
 
 // --- HabitStore ---
 
@@ -301,6 +307,39 @@ func (s *Store) Release(_ context.Context, clientID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.idem, clientID)
+	return nil
+}
+
+// --- ShareRepo ---
+func (r *ShareStore) Create(_ context.Context, sh domain.HabitShare) (domain.HabitShare, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	for _, ex := range r.s.shares { // идемпотентно по (user, habit)
+		if ex.UserID == sh.UserID && ex.HabitID == sh.HabitID {
+			return ex, nil
+		}
+	}
+	r.s.shares[sh.ID] = sh
+	return sh, nil
+}
+
+func (r *ShareStore) GetByID(_ context.Context, shareID string) (domain.HabitShare, error) {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	if sh, ok := r.s.shares[shareID]; ok {
+		return sh, nil
+	}
+	return domain.HabitShare{}, domain.ErrNotFound
+}
+
+func (r *ShareStore) DeleteByHabit(_ context.Context, userID, habitID string) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	for id, sh := range r.s.shares {
+		if sh.UserID == userID && sh.HabitID == habitID {
+			delete(r.s.shares, id)
+		}
+	}
 	return nil
 }
 

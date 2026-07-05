@@ -27,6 +27,7 @@ type API struct {
 	rds     Pinger // для readiness-пробы /readyz
 	streaks StreakReader
 	cats    CategoryStore
+	shares  ShareStore
 }
 
 // NewAPI — конструктор с явными зависимостями (любые реализации портов).
@@ -42,8 +43,10 @@ func NewAPI(
 	streaks StreakReader,
 	auth *AuthAPI,
 	cats CategoryStore,
+	shares ShareStore,
 ) *API {
-	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem, pub: pub, pg: pg, rds: rds, streaks: streaks, auth: auth, cats: cats}
+	return &API{log: log, habits: habits, comps: comps, cache: cache, idem: idem,
+		pub: pub, pg: pg, rds: rds, streaks: streaks, auth: auth, cats: cats, shares: shares}
 }
 
 // Router собирает дерево маршрутов под OpenAPI-спеку api/openapi.yaml.
@@ -57,6 +60,7 @@ func (a *API) Router() http.Handler {
 	r.Get("/healthz", a.health) // liveness (без авторизации)
 	r.Get("/readyz", a.ready)
 	r.Get("/.well-known/jwks.json", a.auth.jwks) // публичный JWKS
+	r.Get("/public/share/{shareId}", a.publicShare)
 
 	// сервис↔сервис: не под withAuth, защищён X-Service-Key внутри хендлера
 	r.Post("/internal/auth/exchange", a.auth.exchange)
@@ -81,6 +85,8 @@ func (a *API) Router() http.Handler {
 				r.Delete("/", a.deleteHabit)
 				r.Post("/archive", a.archiveHabit)
 				r.Get("/streak", a.habitStreak)
+				r.Post("/share", a.createShare)
+				r.Delete("/share", a.deleteShare)
 			})
 		})
 

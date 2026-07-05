@@ -2,5 +2,6 @@ package postgres
 
 // AtlasModels возвращает GORM-модели для генерации схемы Atlas.
 func AtlasModels() []any {
-	return []any{&habitModel{}, &completionModel{}, &userModel{}, &refreshTokenModel{}, &categoryModel{}}
+	return []any{&habitModel{}, &completionModel{}, &userModel{},
+		&refreshTokenModel{}, &categoryModel{}, &shareModel{}}
 }

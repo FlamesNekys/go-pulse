@@ -46,6 +46,7 @@ func newTestAPI(t *testing.T) (*API, *memory.Store) {
 		fakeStreaks{},
 		newAuthAPIForTest(t),
 		store.Categories(), // CategoryStore
+		store.Shares(),     //ShareStore
 	)
 	return api, store
 }

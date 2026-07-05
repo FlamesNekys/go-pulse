@@ -151,6 +151,17 @@ type categoryModel struct {
 	UpdatedAt time.Time
 }
 
+// shareModel — строка таблицы habit_shares. Уникальный (user_id, habit_id)
+// = одна активная ссылка на привычку (идемпотентность на уровне БД).
+type shareModel struct {
+	ID        string `gorm:"primaryKey"`
+	UserID    string `gorm:"uniqueIndex:uniq_share_user_habit,priority:1;index"`
+	HabitID   string `gorm:"uniqueIndex:uniq_share_user_habit,priority:1"`
+	CreatedAt time.Time
+}
+
+func (shareModel) TableName() string { return "habit_shares" }
+
 func (categoryModel) TableName() string { return "categories" }
 
 // --- мапперы domain <-> model ---

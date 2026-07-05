@@ -129,9 +129,20 @@ type Habit struct {
 	Title       string     `json:"title"`
 }
 
+// PublicShare defines model for PublicShare.
+type PublicShare struct {
+	Streak int    `json:"streak"`
+	Title  string `json:"title"`
+}
+
 // ReorderRequest defines model for ReorderRequest.
 type ReorderRequest struct {
 	Order []string `json:"order"`
+}
+
+// ShareCreated defines model for ShareCreated.
+type ShareCreated struct {
+	ShareId string `json:"shareId"`
 }
 
 // UpdateHabitRequest defines model for UpdateHabitRequest.
@@ -188,6 +199,9 @@ type ServerInterface interface {
 	// Liveness probe
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
+	// Публичный whitelist привычки по неугадываемому share-токену
+	// (GET /public/share/{shareId})
+	PublicShare(w http.ResponseWriter, r *http.Request, shareId string)
 	// Список категорий
 	// (GET /v1/categories)
 	ListCategories(w http.ResponseWriter, r *http.Request)
@@ -227,6 +241,12 @@ type ServerInterface interface {
 	// Архивировать привычку
 	// (POST /v1/habits/{id}/archive)
 	ArchiveHabit(w http.ResponseWriter, r *http.Request, id string)
+	// Отозвать публичную ссылку (идемпотентно)
+	// (DELETE /v1/habits/{id}/share)
+	DeleteShare(w http.ResponseWriter, r *http.Request, id string)
+	// Создать/вернуть публичную ссылку на привычку (идемпотентно)
+	// (POST /v1/habits/{id}/share)
+	CreateShare(w http.ResponseWriter, r *http.Request, id string)
 	// Текущий стрик привычки
 	// (GET /v1/habits/{id}/streak)
 	HabitStreak(w http.ResponseWriter, r *http.Request, id string)
@@ -239,6 +259,12 @@ type Unimplemented struct{}
 // Liveness probe
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Публичный whitelist привычки по неугадываемому share-токену
+// (GET /public/share/{shareId})
+func (_ Unimplemented) PublicShare(w http.ResponseWriter, r *http.Request, shareId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -320,6 +346,18 @@ func (_ Unimplemented) ArchiveHabit(w http.ResponseWriter, r *http.Request, id s
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Отозвать публичную ссылку (идемпотентно)
+// (DELETE /v1/habits/{id}/share)
+func (_ Unimplemented) DeleteShare(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Создать/вернуть публичную ссылку на привычку (идемпотентно)
+// (POST /v1/habits/{id}/share)
+func (_ Unimplemented) CreateShare(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Текущий стрик привычки
 // (GET /v1/habits/{id}/streak)
 func (_ Unimplemented) HabitStreak(w http.ResponseWriter, r *http.Request, id string) {
@@ -340,6 +378,32 @@ func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealthz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PublicShare operation middleware
+func (siw *ServerInterfaceWrapper) PublicShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "shareId" -------------
+	var shareId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "shareId", chi.URLParam(r, "shareId"), &shareId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "shareId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PublicShare(w, r, shareId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -701,6 +765,70 @@ func (siw *ServerInterfaceWrapper) ArchiveHabit(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteShare operation middleware
+func (siw *ServerInterfaceWrapper) DeleteShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteShare(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateShare operation middleware
+func (siw *ServerInterfaceWrapper) CreateShare(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateShare(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // HabitStreak operation middleware
 func (siw *ServerInterfaceWrapper) HabitStreak(w http.ResponseWriter, r *http.Request) {
 
@@ -850,6 +978,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/healthz", wrapper.GetHealthz)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/public/share/{shareId}", wrapper.PublicShare)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/categories", wrapper.ListCategories)
 	})
 	r.Group(func(r chi.Router) {
@@ -887,6 +1018,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/habits/{id}/archive", wrapper.ArchiveHabit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/habits/{id}/share", wrapper.DeleteShare)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/habits/{id}/share", wrapper.CreateShare)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/habits/{id}/streak", wrapper.HabitStreak)

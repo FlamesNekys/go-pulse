@@ -114,3 +114,51 @@ func TestCompletionRepo_DeleteNotFound(t *testing.T) {
 		t.Fatalf("Delete несуществующей = %v, want ErrNotFound", err)
 	}
 }
+
+func TestShareRepo_CreateIdempotentGetDelete(t *testing.T) {
+	ctx := context.Background()
+	repo := newStore(t).Shares()
+
+	created, err := repo.Create(ctx, domain.HabitShare{
+		ID: "sh1", UserID: "u1", HabitID: "h1", CreatedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create 1: %v", err)
+	}
+	if created.ID != "sh1" {
+		t.Fatalf("shareID = %q, want sh1", created.ID)
+	}
+
+	// повтор по той же (user, habit) с ДРУГИМ id → возвращается прежний shareID
+	again, err := repo.Create(ctx, domain.HabitShare{
+		ID: "sh2", UserID: "u1", HabitID: "h1", CreatedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create 2: %v", err)
+	}
+	if again.ID != "sh1" {
+		t.Fatalf("идемпотентность нарушена: повтор вернул %q, want sh1", again.ID)
+	}
+
+	got, err := repo.GetByID(ctx, "sh1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.UserID != "u1" || got.HabitID != "h1" {
+		t.Fatalf("GetByID = %+v, want (u1,h1)", got)
+	}
+	if _, err := repo.GetByID(ctx, "nope"); err != domain.ErrNotFound {
+		t.Fatalf("GetByID(nope) = %v, want ErrNotFound", err)
+	}
+
+	// отзыв + идемпотентность отзыва
+	if err := repo.DeleteByHabit(ctx, "u1", "h1"); err != nil {
+		t.Fatalf("delete 1: %v", err)
+	}
+	if _, err := repo.GetByID(ctx, "sh1"); err != domain.ErrNotFound {
+		t.Fatalf("после delete GetByID = %v, want ErrNotFound", err)
+	}
+	if err := repo.DeleteByHabit(ctx, "u1", "h1"); err != nil {
+		t.Fatalf("delete 2 (идемпотентно): %v", err)
+	}
+}

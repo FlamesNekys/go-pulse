@@ -134,6 +134,30 @@ paths:
       operationId: deleteCategory
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
       responses: { '204': { description: Удалено }, '404': { $ref: '#/components/responses/NotFound' } }
+  /v1/habits/{id}/share:
+    post:
+      summary: Создать/вернуть публичную ссылку на привычку (идемпотентно)
+      operationId: createShare
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ShareCreated' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      summary: Отозвать публичную ссылку (идемпотентно)
+      operationId: deleteShare
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '204': { description: Отозвано }
+  /public/share/{shareId}:
+    get:
+      summary: Публичный whitelist привычки по неугадываемому share-токену
+      operationId: publicShare
+      security: [ ]          # публичный роут — БЕЗ bearerAuth (как /healthz)
+      parameters: [ { name: shareId, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PublicShare' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -193,6 +217,17 @@ components:
         name: { type: string }
         color: { type: string }
         position: { type: integer }
+    ShareCreated:
+      type: object
+      required: [ shareId ]
+      properties:
+        shareId: { type: string }
+    PublicShare: # ВЕСЬ публичный контракт — whitelist по построению
+      type: object
+      required: [ title, streak ]
+      properties:
+        title: { type: string }
+        streak: { type: integer }
     CategoryCreateRequest:
       type: object
       required: [ name ]

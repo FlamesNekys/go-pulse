@@ -88,6 +88,16 @@ func toCompletionDTO(c domain.Completion) completionDTO {
 	}
 }
 
+type shareCreatedDTO struct {
+	ShareID string `json:"shareId"`
+}
+
+// publicShareDTO — ВСЁ, что уходит в публичный мир. Whitelist по построению.
+type publicShareDTO struct {
+	Title  string `json:"title"`
+	Streak int    `json:"streak"`
+}
+
 type categoryDTO struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

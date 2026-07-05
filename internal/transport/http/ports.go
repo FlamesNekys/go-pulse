@@ -73,3 +73,14 @@ type StreakReader interface {
 	// GetMany возвращает известные стрики; отсутствующие ключи опускаются.
 	GetMany(ctx context.Context, habitIDs []string) (map[string]int, error)
 }
+
+// ShareStore — публичные ссылки на привычки.
+type ShareStore interface {
+	// Create идемпотентно вставляет ссылку; при существующей (userID, habitID)
+	// возвращает уже созданную (стабильный shareID).
+	Create(ctx context.Context, s domain.HabitShare) (domain.HabitShare, error)
+	// GetByID — публичное чтение по неугадываемому shareID (или ErrNotFound).
+	GetByID(ctx context.Context, shareID string) (domain.HabitShare, error)
+	// DeleteByHabit — отзыв владельцем; идемпотентно (нет строки ≠ ошибка).
+	DeleteByHabit(ctx context.Context, userID, habitID string) error
+}
