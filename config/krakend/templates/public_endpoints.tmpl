@@ -1,0 +1,25 @@
+{{ define "public_endpoints" }}
+{
+  "endpoint": "/api/v1/auth/refresh",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Content-Type"],
+  "backend": [{"url_pattern": "/v1/auth/refresh", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+},
+{
+  "endpoint": "/api/v1/auth/telegram",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Content-Type"],
+  "backend": [{"url_pattern": "/v1/auth/telegram", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+},
+{
+  "endpoint": "/api/public/share/{shareId}",
+  "method": "GET",
+  "output_encoding": "no-op",
+  "extra_config": {
+    "qos/ratelimit/router": {"max_rate": 50, "client_max_rate": 10, "strategy": "ip"}
+  },
+  "backend": [{"url_pattern": "/public/share/{shareId}", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+}
+{{ end }}

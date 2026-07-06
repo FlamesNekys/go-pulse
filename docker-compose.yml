@@ -98,11 +98,17 @@ services:
 
   krakend:
     image: krakend:2.13.7
-    command: ["run", "-c", "/etc/krakend/krakend.json"]
+    command: [ "run", "-c", "/etc/krakend/krakend.tmpl" ]
     volumes:
-      - ./gateway:/etc/krakend:ro
-    ports: ["8090:8090"]
-    depends_on: [pulse-api]
+      - ./config/krakend:/etc/krakend:ro
+    environment:
+      - FC_ENABLE=1
+      - FC_SETTINGS=/etc/krakend/settings/dev
+      - FC_PARTIALS=/etc/krakend/partials
+      - FC_TEMPLATES=/etc/krakend/templates
+      - FC_OUT=/tmp/krakend.compiled.json
+    ports: [ "8090:8090" ]
+    depends_on: [ pulse-api ]
 
 volumes:
   pgdata: {}

@@ -34,3 +34,12 @@ migrate-status: ## Показать статус миграций
 	atlas migrate status --env local --url "$(PULSE_PG_DSN)"
 test-int:     ## Интеграционные тесты (нужен запущенный Docker)
 	go test -tags=integration ./... -count=1
+krakend-check: ## Собрать и проверить flexible-config KrakenD
+	docker run --rm \
+	  -v $(PWD)/config/krakend:/etc/krakend \
+	  -e FC_ENABLE=1 \
+	  -e FC_SETTINGS=/etc/krakend/settings/dev \
+	  -e FC_PARTIALS=/etc/krakend/partials \
+	  -e FC_TEMPLATES=/etc/krakend/templates \
+	  -e FC_OUT=/etc/krakend/krakend.compiled.json \
+	  krakend:2.13.7 check -t -c krakend.tmpl

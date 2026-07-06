@@ -1,0 +1,11 @@
+{{ define "auth_validator" }}
+"auth/validator": {
+  "alg": "RS256",
+  "jwk_url": "{{ .env.jwk_url }}",
+  "cache": true,
+  "disable_jwk_security": {{ .env.disable_jwk_security }},
+  "audience": ["{{ .env.audience }}"],
+  "issuer": "{{ .env.issuer }}",
+  "propagate_claims": [["sub", "X-User-Id"]]
+}
+{{ end }}
