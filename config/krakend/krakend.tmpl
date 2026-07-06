@@ -4,6 +4,10 @@
   "name": "pulse-gateway",
   "port": {{ .env.port }},
   "timeout": "{{ .env.timeout }}",
+  "plugin": {
+    "folder": "/etc/krakend/plugins/",
+    "pattern": ".so"
+  },
   "extra_config": {
     "router": {"logger_skip_paths": ["/__health"]},
     "security/cors": {
@@ -12,7 +16,10 @@
       "allow_headers": ["Origin", "Authorization", "Content-Type"],
       "expose_headers": ["Content-Length"],
       "max_age": "12h"
-    }
+    },
+    "plugin/http-server": {
+        "name": ["pulse-request-id", "pulse-auth-context"]
+      }
   },
   "endpoints": [
     {{ template "habits_endpoints" . }},

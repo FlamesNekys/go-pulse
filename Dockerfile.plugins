@@ -1,0 +1,14 @@
+ARG KD_VERSION=2.13.7
+FROM krakend/builder:${KD_VERSION} AS build
+WORKDIR /plugins-src
+COPY plugins/ ./
+RUN set -eux; \
+    for d in request-id auth-context auth-signer telegram-auto-auth; do \
+      cd "/plugins-src/$d" && \
+      go build -buildmode=plugin -o "/plugins/$d.so" . && \
+      cd /plugins-src; \
+    done
+
+FROM krakend:${KD_VERSION}
+COPY config/krakend/ /etc/krakend/
+COPY --from=build /plugins/*.so /etc/krakend/plugins/

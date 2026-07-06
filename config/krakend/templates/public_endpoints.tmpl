@@ -11,6 +11,17 @@
   "method": "POST",
   "output_encoding": "no-op",
   "input_headers": ["Content-Type"],
+  "extra_config": {
+    "plugin/telegram-auto-auth": {
+      "name": ["pulse-telegram-auto-auth"],
+      "telegram-auto-auth": {
+        "alg": "RS256",
+        "kid": "pulse-rs256-1",
+        "keys_to_sign": ["access_token", "refresh_token"],
+        "jwk_local_path": "/etc/krakend/settings/dev/jwk_private.json"
+      }
+    }
+  },
   "backend": [{"url_pattern": "/v1/auth/telegram", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
 },
 {
