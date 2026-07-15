@@ -83,15 +83,17 @@ func main() {
 		os.Exit(1)
 	}
 	authSvc := auth.New(pg.Auth(), keys, auth.TokenParams{
-		Issuer:     cfg.Auth.Issuer,
-		Audience:   cfg.Auth.Audience,
-		RefreshTTL: cfg.Auth.RefreshTTL,
-		AccessTTL:  cfg.Auth.AccessTTL,
+		Issuer:       cfg.Auth.Issuer,
+		Audience:     cfg.Auth.Audience,
+		RefreshTTL:   cfg.Auth.RefreshTTL,
+		AccessTTL:    cfg.Auth.AccessTTL,
+		RefreshGrace: cfg.Auth.RefreshGrace,
 	}, cfg.Telegram.BotToken)
-	authAPI := httpx.NewAuthAPI(log, authSvc, cfg.Auth.ServiceKey)
+	authAPI := httpx.NewAuthAPI(log, authSvc, pg.Auth(), cfg.Auth.ServiceKey)
 
 	api := httpx.NewAPI(log, pg.Habits(), pg.Completions(), rds.Cache(),
-		rds.Idempotency(), pub, pg, rds, rds.Streaks(), authAPI, pg.Categories(), pg.Shares())
+		rds.Idempotency(), pub, pg, rds, rds.Streaks(), authAPI, pg.Categories(), pg.Shares(),
+		pg.Auth(), auth.NewLinkCodes(rds.Cache()), auth.NewLoginCodes(rds.Cache()))
 
 	// трейсинг (endpoint — коллектор OTLP, напр. "otel-collector:4318")
 	if ep := cfg.OTLPEndpoint; ep != "" {

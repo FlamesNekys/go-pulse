@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse-notifier
+  namespace: pulse
+  labels: { app: pulse-notifier }
+spec:
+  replicas: 1                       # ≤ числу партиций pulse.completions.v1
+  selector:
+    matchLabels: { app: pulse-notifier }
+  template:
+    metadata:
+      labels: { app: pulse-notifier }
+    spec:
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: notifier
+          image: registry.example.com/pulse-notifier@sha256:CHANGE_ME
+          envFrom:
+            - configMapRef: { name: pulse-config }
+            - secretRef:    { name: pulse-secrets }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits:   { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }

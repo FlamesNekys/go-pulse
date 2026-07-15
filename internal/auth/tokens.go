@@ -18,6 +18,9 @@ type TokenParams struct {
 	Audience   string
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
+	// RefreshGrace — окно, в котором повторное предъявление потраченного
+	// refresh-звена трактуется как гонка легитимных клиентов, а не компрометация.
+	RefreshGrace time.Duration
 }
 
 // signAccess подписывает короткоживущий RS256 access-JWT.

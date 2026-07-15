@@ -15,7 +15,7 @@ import (
 func newShareID() string {
 	var b [32]byte
 	_, _ = rand.Read(b[:]) // crypto/rand не возвращает частичное чтение при nil err
-	return base64.URLEncoding.EncodeToString(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
 // createShare — POST /v1/habits/{id}/share (под withAuth).
@@ -43,17 +43,20 @@ func (a *API) createShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	_ = a.cache.Del(ctx, "feed:habits:"+uid) // фид владельца отражает share-состояние
 	writeJSON(w, http.StatusOK, shareCreatedDTO{ShareID: s.ID})
 }
 
 // deleteShare — DELETE /v1/habits/{id}/share (под withAuth). Идемпотентно.
 func (a *API) deleteShare(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if err := a.shares.DeleteByHabit(ctx, userID(ctx), chi.URLParam(r, "id")); err != nil {
+	uid := userID(ctx)
+	if err := a.shares.DeleteByHabit(ctx, uid, chi.URLParam(r, "id")); err != nil {
 		a.log.ErrorContext(ctx, "deleteShare", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	_ = a.cache.Del(ctx, "feed:habits:"+uid) // фид владельца отражает отзыв ссылки
 	w.WriteHeader(http.StatusNoContent)
 }
 

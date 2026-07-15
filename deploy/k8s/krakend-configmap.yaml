@@ -1,0 +1,1236 @@
+# ConfigMap гейтвея. НЕ редактировать руками: содержимое — gateway/krakend.generated.json,
+# который генерируется из api/openapi.yaml (`make gw-gen`). Обновление: `make gw-k8s`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: krakend-config
+  namespace: pulse
+data:
+  krakend.json: |
+    {
+      "$schema": "https://www.krakend.io/schema/krakend.json",
+      "version": 3,
+      "name": "pulse-gateway",
+      "port": 8090,
+      "timeout": "5s",
+      "extra_config": {
+        "router": {
+          "logger_skip_paths": [
+            "/__health"
+          ]
+        },
+        "security/cors": {
+          "allow_headers": [
+            "Origin",
+            "Authorization",
+            "Content-Type"
+          ],
+          "allow_methods": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ],
+          "allow_origins": [
+            "http://localhost:3000"
+          ],
+          "expose_headers": [
+            "Content-Length"
+          ],
+          "max_age": "12h"
+        }
+      },
+      "endpoints": [
+        {
+          "endpoint": "/api/.well-known/jwks.json",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "backend": [
+            {
+              "url_pattern": "/.well-known/jwks.json",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/healthz",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "backend": [
+            {
+              "url_pattern": "/healthz",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/internal/auth/exchange",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type",
+            "X-Service-Key"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 10,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/internal/auth/exchange",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/internal/auth/link",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type",
+            "X-Service-Key"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 10,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/internal/auth/link",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/internal/auth/merge",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type",
+            "X-Service-Key"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 10,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/internal/auth/merge",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/internal/auth/merge-preview",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type",
+            "X-Service-Key"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 10,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/internal/auth/merge-preview",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/public/share/{shareId}",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 10,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/public/share/{shareId}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/readyz",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "backend": [
+            {
+              "url_pattern": "/readyz",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/logout",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 30,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/logout",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/refresh",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 30,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/refresh",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/telegram",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 30,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/telegram",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/telegram/login/poll",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 60,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/telegram/login/poll",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/telegram/login/start",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 30,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/telegram/login/start",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/auth/telegram/widget",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Content-Type"
+          ],
+          "extra_config": {
+            "qos/ratelimit/router": {
+              "client_max_rate": 30,
+              "strategy": "ip"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/auth/telegram/widget",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/categories",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/categories",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/categories",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/categories",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/categories/{id}",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/categories/{id}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/categories/{id}",
+          "method": "PATCH",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/categories/{id}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/completions",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "input_query_strings": [
+            "habitId",
+            "localDate"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/completions",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/completions",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "input_query_strings": [
+            "from",
+            "to",
+            "habitId"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/completions",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/completions",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/completions",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/completions/batch",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/completions/batch",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "input_query_strings": [
+            "includeArchived"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            },
+            "qos/ratelimit/router": {
+              "client_max_rate": 5,
+              "key": "X-User-Id",
+              "strategy": "header"
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/reorder",
+          "method": "PUT",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/reorder",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}",
+          "method": "PATCH",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}/archive",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}/archive",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}/restore",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}/restore",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}/share",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}/share",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}/share",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}/share",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/habits/{id}/streak",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/habits/{id}/streak",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me/export",
+          "method": "GET",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me/export",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me/identities/telegram",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me/identities/telegram",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me/identities/{provider}",
+          "method": "DELETE",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me/identities/{provider}",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        },
+        {
+          "endpoint": "/api/v1/me/telegram/link-code",
+          "method": "POST",
+          "output_encoding": "no-op",
+          "input_headers": [
+            "Authorization",
+            "X-User-Id",
+            "Content-Type"
+          ],
+          "extra_config": {
+            "auth/validator": {
+              "alg": "RS256",
+              "audience": [
+                "pulse-api"
+              ],
+              "cache": true,
+              "disable_jwk_security": true,
+              "issuer": "pulse-auth",
+              "jwk_url": "http://pulse-api:8080/.well-known/jwks.json",
+              "propagate_claims": [
+                [
+                  "sub",
+                  "X-User-Id"
+                ]
+              ]
+            }
+          },
+          "backend": [
+            {
+              "url_pattern": "/v1/me/telegram/link-code",
+              "encoding": "no-op",
+              "host": [
+                "http://pulse-api:8080"
+              ]
+            }
+          ]
+        }
+      ]
+    }

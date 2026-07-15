@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/FlamesNekys/pulse-backend/internal/auth"
 	"github.com/FlamesNekys/pulse-backend/internal/domain"
 	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
 )
@@ -26,6 +28,10 @@ func (fakeStreaks) GetMany(_ context.Context, ids []string) (map[string]int, err
 	return out, nil
 }
 
+func (fakeStreaks) Invalidate(_ context.Context, _ ...string) error { return nil }
+
+func (fakeStreaks) Set(_ context.Context, _ string, _ int) error { return nil }
+
 // nopPinger — Pinger-заглушка (для /readyz).
 type nopPinger struct{}
 
@@ -33,6 +39,11 @@ func (nopPinger) Ping(context.Context) error { return nil }
 
 // newTestAPI собирает API на in-memory сторе (суб-сторы) + реальном auth-эмитенте.
 func newTestAPI(t *testing.T) (*API, *memory.Store) {
+	return newTestAPIGrace(t, 0)
+}
+
+// newTestAPIGrace — то же с настраиваемым grace-окном refresh.
+func newTestAPIGrace(t *testing.T, grace time.Duration) (*API, *memory.Store) {
 	t.Helper()
 	store := memory.New()
 	api := NewAPI(
@@ -44,9 +55,12 @@ func newTestAPI(t *testing.T) (*API, *memory.Store) {
 		memory.NopPublisher{},
 		nopPinger{}, nopPinger{},
 		fakeStreaks{},
-		newAuthAPIForTest(t),
+		newAuthAPIForTest(t, store, grace),
 		store.Categories(), // CategoryStore
-		store.Shares(),     //ShareStore
+		store.Shares(),     // ShareStore
+		store.Users(),      // UserStore
+		auth.NewLinkCodes(store),
+		auth.NewLoginCodes(store),
 	)
 	return api, store
 }
@@ -112,6 +126,43 @@ func TestListHabits_ScopedByUser(t *testing.T) {
 	rec := do(t, api, http.MethodGet, "/v1/habits", "u2", "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("чужой фид: got %d %q, want 200 [] (не видим привычки u1)", rec.Code, rec.Body.String())
+	}
+}
+
+// Фид владельца обогащается share-состоянием и именем категории.
+func TestListHabits_SharedAndCategory(t *testing.T) {
+	api, store := newTestAPI(t)
+	ctx := context.Background()
+	cid := "c1"
+	_ = store.Categories().Create(ctx, domain.Category{ID: cid, UserID: "u1", Name: "Спорт"})
+	_ = store.Habits().Create(ctx, domain.Habit{ID: "h1", UserID: "u1", Title: "Бег", CategoryID: &cid})
+	_ = store.Habits().Create(ctx, domain.Habit{ID: "h2", UserID: "u1", Title: "Чтение"})
+	if _, err := store.Shares().Create(ctx, domain.HabitShare{ID: "share-token-1", UserID: "u1", HabitID: "h1"}); err != nil {
+		t.Fatalf("seed share: %v", err)
+	}
+
+	rec := do(t, api, http.MethodGet, "/v1/habits", "u1", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("фид: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var feed []habitDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &feed); err != nil {
+		t.Fatalf("decode фид: %v", err)
+	}
+	byID := map[string]habitDTO{}
+	for _, h := range feed {
+		byID[h.ID] = h
+	}
+	h1 := byID["h1"]
+	if !h1.Shared || h1.ShareID == nil || *h1.ShareID != "share-token-1" {
+		t.Fatalf("h1 share = (%v, %v), want (true, share-token-1)", h1.Shared, h1.ShareID)
+	}
+	if h1.CategoryName == nil || *h1.CategoryName != "Спорт" {
+		t.Fatalf("h1 categoryName = %v, want Спорт", h1.CategoryName)
+	}
+	h2 := byID["h2"]
+	if h2.Shared || h2.ShareID != nil || h2.CategoryName != nil {
+		t.Fatalf("h2 без share/категории = %+v", h2)
 	}
 }
 

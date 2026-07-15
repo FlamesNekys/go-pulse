@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/FlamesNekys/pulse-backend/internal/domain"
+	"github.com/FlamesNekys/pulse-backend/internal/streak"
 )
 
 // checkIn — POST /v1/completions. Идемпотентность по clientId через Redis +
@@ -58,7 +59,12 @@ func (a *API) uncheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = a.cache.Del(ctx, "feed:habits:"+uid)
-	_ = a.cache.Del(ctx, "streak:"+habitID)
+	// Пересчитываем стрик синхронно (снятие обрывает серию) — не ждём notifier.
+	if dates, derr := a.comps.RecentDates(ctx, habitID, 400); derr != nil {
+		a.log.WarnContext(ctx, "streak recompute dates", "err", derr)
+	} else if serr := a.streaks.Set(ctx, habitID, streak.Current(localDate, dates)); serr != nil {
+		a.log.WarnContext(ctx, "streak recompute set", "err", serr)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -166,6 +172,14 @@ func (a *API) applyCheckIn(ctx context.Context, uid string, req checkInReq) chec
 	}
 	if err := a.idem.Confirm(ctx, idemKey, 24*time.Hour); err != nil {
 		a.log.WarnContext(ctx, "idempotency confirm", "err", err)
+	}
+	// Синхронный пересчёт стрика тронутой привычки (как в боте): при неработающем
+	// notifier кэш стриков иначе остаётся пустым и фид показывает 0. Идемпотентно
+	// (консьюмер посчитает то же из того же committed-состояния). Best-effort.
+	if dates, derr := a.comps.RecentDates(ctx, c.HabitID, 400); derr != nil {
+		a.log.WarnContext(ctx, "streak recompute dates", "err", derr)
+	} else if serr := a.streaks.Set(ctx, c.HabitID, streak.Current(c.LocalDate, dates)); serr != nil {
+		a.log.WarnContext(ctx, "streak recompute set", "err", serr)
 	}
 	evt := domain.CompletionCreated{
 		HabitID: c.HabitID, UserID: c.UserID, LocalDate: c.LocalDate,

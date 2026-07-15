@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pulse
+  namespace: pulse
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["api.pulse.example.com"]
+      secretName: pulse-tls              # выпускает cert-manager (Let's Encrypt)
+  rules:
+    - host: api.pulse.example.com
+      http:
+        paths:
+          # Telegram-вебхук (webhook-режим бота): бьёт напрямую в бот, НЕ через
+          # KrakenD. Более специфичный префикс выигрывает у "/". Публичный, без
+          # auth на ingress — бот сам валидирует secret_token. PublicURL бота:
+          # https://api.pulse.example.com/tg/webhook
+          - path: /tg/webhook
+            pathType: Prefix
+            backend:
+              service:
+                name: pulse-bot
+                port: { name: webhook }
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: krakend            # ТОЛЬКО гейтвей; pulse-api в Ingress нет
+                port: { name: http }

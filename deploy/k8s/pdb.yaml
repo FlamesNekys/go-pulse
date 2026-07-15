@@ -1,0 +1,21 @@
+# PodDisruptionBudget: при drain/обновлении узлов минимум один под API
+# и гейтвея остаётся жив (G25).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pulse-api
+  namespace: pulse
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pulse-api }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: krakend
+  namespace: pulse
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: krakend }

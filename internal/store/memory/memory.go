@@ -10,6 +10,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"sync"
 	"time"
 
@@ -18,24 +19,32 @@ import (
 
 // Store — потокобезопасное in-memory хранилище.
 type Store struct {
-	mu     sync.RWMutex
-	habits map[string][]domain.Habit    // userID -> привычки (порядок сохраняется)
-	comps  map[string]domain.Completion // "habitID|localDate" -> отметка (userID внутри)
-	cats   map[string][]domain.Category // userID -> категории
-	cache  map[string][]byte            // key -> JSON
-	idem   map[string]time.Time         // clientID -> срок жизни замка
-	shares map[string]domain.HabitShare // shareID -> связь
+	mu      sync.RWMutex
+	habits  map[string][]domain.Habit       // userID -> привычки (порядок сохраняется)
+	comps   map[string]domain.Completion    // "habitID|localDate" -> отметка (userID внутри)
+	cats    map[string][]domain.Category    // userID -> категории
+	cache   map[string][]byte               // key -> JSON
+	idem    map[string]time.Time            // clientID -> срок жизни замка
+	shares  map[string]domain.HabitShare    // shareID -> связь
+	users   map[string]domain.User          // userID -> аккаунт
+	idents  map[string]domain.Identity      // "provider|subject" -> привязка
+	rtByKey map[string]*domain.RefreshToken // tokenHash -> звено
+	rtByID  map[string]*domain.RefreshToken // id -> то же звено
 }
 
 // New создаёт пустое хранилище.
 func New() *Store {
 	return &Store{
-		habits: map[string][]domain.Habit{},
-		comps:  map[string]domain.Completion{},
-		cats:   map[string][]domain.Category{},
-		cache:  map[string][]byte{},
-		idem:   map[string]time.Time{},
-		shares: map[string]domain.HabitShare{},
+		habits:  map[string][]domain.Habit{},
+		comps:   map[string]domain.Completion{},
+		cats:    map[string][]domain.Category{},
+		cache:   map[string][]byte{},
+		idem:    map[string]time.Time{},
+		shares:  map[string]domain.HabitShare{},
+		users:   map[string]domain.User{},
+		idents:  map[string]domain.Identity{},
+		rtByKey: map[string]*domain.RefreshToken{},
+		rtByID:  map[string]*domain.RefreshToken{},
 	}
 }
 
@@ -60,12 +69,12 @@ func (s *Store) Shares() *ShareStore           { return &ShareStore{s} }
 
 // --- HabitStore ---
 
-func (h *HabitStore) ListActive(_ context.Context, userID string) ([]domain.Habit, error) {
+func (h *HabitStore) List(_ context.Context, userID string, includeArchived bool) ([]domain.Habit, error) {
 	h.s.mu.RLock()
 	defer h.s.mu.RUnlock()
 	out := make([]domain.Habit, 0, len(h.s.habits[userID]))
 	for _, hb := range h.s.habits[userID] {
-		if hb.ArchivedAt == nil {
+		if includeArchived || hb.ArchivedAt == nil {
 			out = append(out, hb)
 		}
 	}
@@ -130,6 +139,20 @@ func (h *HabitStore) Archive(_ context.Context, userID, id string) error {
 		if list[i].ID == id {
 			now := time.Now().UTC()
 			list[i].ArchivedAt = &now
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (h *HabitStore) Restore(_ context.Context, userID, id string) error {
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	list := h.s.habits[userID]
+	for i := range list {
+		if list[i].ID == id && list[i].ArchivedAt != nil {
+			list[i].ArchivedAt = nil
+			list[i].UpdatedAt = time.Now().UTC()
 			return nil
 		}
 	}
@@ -203,6 +226,22 @@ func (c *CompletionStore) Range(_ context.Context, userID, habitID, from, to str
 		out = append(out, comp)
 	}
 	return out, nil
+}
+
+func (c *CompletionStore) RecentDates(_ context.Context, habitID string, limit int) ([]string, error) {
+	c.s.mu.RLock()
+	defer c.s.mu.RUnlock()
+	dates := make([]string, 0)
+	for _, comp := range c.s.comps {
+		if comp.HabitID == habitID && comp.Status == domain.StatusDone {
+			dates = append(dates, comp.LocalDate)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(dates))) // свежие первыми — для limit
+	if limit > 0 && len(dates) > limit {
+		dates = dates[:limit]
+	}
+	return dates, nil
 }
 
 // --- CategoryStore ---
@@ -330,6 +369,18 @@ func (r *ShareStore) GetByID(_ context.Context, shareID string) (domain.HabitSha
 		return sh, nil
 	}
 	return domain.HabitShare{}, domain.ErrNotFound
+}
+
+func (r *ShareStore) ListByUser(_ context.Context, userID string) (map[string]string, error) {
+	r.s.mu.RLock()
+	defer r.s.mu.RUnlock()
+	out := make(map[string]string)
+	for _, sh := range r.s.shares {
+		if sh.UserID == userID {
+			out[sh.HabitID] = sh.ID
+		}
+	}
+	return out, nil
 }
 
 func (r *ShareStore) DeleteByHabit(_ context.Context, userID, habitID string) error {

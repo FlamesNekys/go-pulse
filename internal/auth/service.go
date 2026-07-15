@@ -12,7 +12,9 @@ import (
 
 // Store — порт хранилища, нужный эмитенту (accept interfaces).
 type Store interface {
-	UpsertUser(ctx context.Context, u domain.User) (string, error)
+	// ResolveIdentity — вход: находит владельца identity, линкует по
+	// верифицированному email или создаёт новый аккаунт (см. postgres.AuthRepo).
+	ResolveIdentity(ctx context.Context, c domain.IdentityClaim) (domain.User, error)
 	SaveRefresh(ctx context.Context, t domain.RefreshToken) error
 	FindRefresh(ctx context.Context, tokenHash string) (domain.RefreshToken, error)
 	MarkUsed(ctx context.Context, id string, at time.Time) error
@@ -51,57 +53,97 @@ type TokenPair struct {
 
 var ErrInvalidRefresh = errors.New("auth: invalid or expired refresh token")
 
-// Exchange: BFF проверил identity → создаём/находим user и выдаём пару.
-func (s *Service) Exchange(ctx context.Context, in domain.User) (TokenPair, domain.User, error) {
+// Exchange: BFF проверил identity → резолвим/линкуем/создаём аккаунт и выдаём пару.
+func (s *Service) Exchange(ctx context.Context, claim domain.IdentityClaim) (TokenPair, domain.User, error) {
 	now := s.now().UTC()
-	if in.ID == "" {
-		in.ID = uuid.NewString()
-	}
-	in.CreatedAt, in.UpdatedAt = now, now
-	uid, err := s.store.UpsertUser(ctx, in)
+	user, err := s.store.ResolveIdentity(ctx, claim)
 	if err != nil {
 		return TokenPair{}, domain.User{}, err
 	}
-	pair, err := s.issue(ctx, uid, uuid.NewString(), nil, now)
+	pair, err := s.issue(ctx, user.ID, uuid.NewString(), nil, now)
 	if err != nil {
 		return TokenPair{}, domain.User{}, err
 	}
-	in.ID = uid
-	return pair, in, nil
+	return pair, user, nil
 }
 
-// TelegramExchange: проверяем initData и выдаём пару.
-func (s *Service) TelegramExchange(ctx context.Context, initData string) (TokenPair, error) {
+// TelegramExchange: Mini App — проверяем initData (WebAppData) и выдаём пару.
+func (s *Service) TelegramExchange(ctx context.Context, initData string) (TokenPair, domain.User, error) {
 	tu, err := VerifyInitData(initData, s.botToken, s.tgMaxAge)
 	if err != nil {
-		return TokenPair{}, err
+		return TokenPair{}, domain.User{}, err
 	}
-	now := s.now().UTC()
-	uid, err := s.store.UpsertUser(ctx, domain.User{
-		ID: uuid.NewString(), Provider: "telegram",
-		Subject: itoa(tu.ID), DisplayName: tu.FirstName,
-		CreatedAt: now, UpdatedAt: now,
-	})
-	if err != nil {
-		return TokenPair{}, err
-	}
-	return s.issue(ctx, uid, uuid.NewString(), nil, now)
+	return s.telegramIssue(ctx, tu)
 }
 
-// Refresh: ротация. Reuse-detection отзывает всю семью.
+// TelegramWidgetExchange: веб Login Widget — подпись по схеме Login Widget
+// (secret = SHA256(botToken)) проверяется здесь, в каноне; BFF её не считает.
+func (s *Service) TelegramWidgetExchange(ctx context.Context, d WidgetData) (TokenPair, domain.User, error) {
+	tu, err := VerifyWidget(d, s.botToken, s.tgMaxAge)
+	if err != nil {
+		return TokenPair{}, domain.User{}, err
+	}
+	return s.telegramIssue(ctx, tu)
+}
+
+// telegramIssue — общий хвост обоих tg-путей. Email у Telegram нет: аккаунт либо
+// уже привязан (identity telegram есть), либо создаётся новый — авто-линковки по
+// email тут не бывает по построению.
+func (s *Service) telegramIssue(ctx context.Context, tu TelegramUser) (TokenPair, domain.User, error) {
+	now := s.now().UTC()
+	user, err := s.store.ResolveIdentity(ctx, domain.IdentityClaim{
+		Provider:    "telegram",
+		Subject:     itoa(tu.ID),
+		DisplayName: tu.FirstName,
+	})
+	if err != nil {
+		return TokenPair{}, domain.User{}, err
+	}
+	pair, err := s.issue(ctx, user.ID, uuid.NewString(), nil, now)
+	if err != nil {
+		return TokenPair{}, domain.User{}, err
+	}
+	return pair, user, nil
+}
+
+// IssueForUser — выпуск пары для уже установленного userID (deep-link login: бот
+// аутентифицировал отправителя, одноразовый login-код обменен транспортом).
+// Вызывать ТОЛЬКО после проверки кода — по сети метод недоступен.
+func (s *Service) IssueForUser(ctx context.Context, userID string) (TokenPair, error) {
+	return s.issue(ctx, userID, uuid.NewString(), nil, s.now().UTC())
+}
+
+// VerifyTelegram проверяет initData параметрами сервиса (для привязки TG
+// к существующему аккаунту транспортный слой строит claim сам).
+func (s *Service) VerifyTelegram(initData string) (TelegramUser, error) {
+	return VerifyInitData(initData, s.botToken, s.tgMaxAge)
+}
+
+// Refresh: ротация. Reuse-detection отзывает всю семью; grace-окно прощает
+// повторное предъявление ТОЛЬКО ЧТО потраченного звена — гонка легитимных
+// клиентов (две вкладки, два isolate BFF), а не кража.
 func (s *Service) Refresh(ctx context.Context, presented string) (TokenPair, error) {
 	now := s.now().UTC()
 	cur, err := s.store.FindRefresh(ctx, hashOpaque(presented))
 	if err != nil {
 		return TokenPair{}, ErrInvalidRefresh
 	}
-	// Звено уже потрачено или отозвано → предъявление = компрометация семьи.
-	if cur.UsedAt != nil || cur.RevokedAt != nil {
+	if cur.RevokedAt != nil {
 		_ = s.store.RevokeFamily(ctx, cur.FamilyID, now)
 		return TokenPair{}, ErrInvalidRefresh
 	}
 	if now.After(cur.ExpiresAt) {
 		return TokenPair{}, ErrInvalidRefresh
+	}
+	if cur.UsedAt != nil {
+		// RefreshGrace <= 0 — строгий режим без прощения (тесты/параноидальный прод)
+		if s.params.RefreshGrace <= 0 || now.Sub(*cur.UsedAt) > s.params.RefreshGrace {
+			// потраченное звено вне grace-окна = компрометация → отзыв семьи
+			_ = s.store.RevokeFamily(ctx, cur.FamilyID, now)
+			return TokenPair{}, ErrInvalidRefresh
+		}
+		// grace: выпускаем параллельную ветку той же семьи, звено не трогаем
+		return s.issue(ctx, cur.UserID, cur.FamilyID, &cur.ID, now)
 	}
 	if err := s.store.MarkUsed(ctx, cur.ID, now); err != nil {
 		return TokenPair{}, err
@@ -120,6 +162,11 @@ func (s *Service) Logout(ctx context.Context, presented string, all bool) error 
 		return s.store.RevokeUser(ctx, cur.UserID, now)
 	}
 	return s.store.RevokeByID(ctx, cur.ID, now)
+}
+
+// RevokeAll отзывает все сессии пользователя по userID (удаление аккаунта).
+func (s *Service) RevokeAll(ctx context.Context, userID string) error {
+	return s.store.RevokeUser(ctx, userID, s.now().UTC())
 }
 
 // issue выпускает access + новое звено refresh (общая часть всех потоков).

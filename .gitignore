@@ -3,3 +3,7 @@
 .idea
 private.pem
 .DS_Store
+# gwgen-артефакты и собранный KrakenD-конфиг — генерируются, не коммитим
+/gateway/krakend.generated.json
+/docs/
+/config/krakend/krakend.compiled.json

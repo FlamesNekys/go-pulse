@@ -13,13 +13,219 @@ paths:
   /healthz:
     get:
       summary: Liveness probe
+      operationId: livenessProbe
+      x-krakend-audience: public
       security: []
       responses:
         '200': { description: ok }
+  /readyz:
+    get:
+      summary: Readiness probe (PG + Redis)
+      operationId: readinessProbe
+      x-krakend-audience: public
+      security: []
+      responses:
+        '200': { description: ready }
+        '503': { description: зависимость недоступна }
+  /.well-known/jwks.json:
+    get:
+      summary: Публичные RS256-ключи эмитента (RFC 7517)
+      operationId: jwks
+      x-krakend-audience: public
+      security: []
+      responses:
+        '200': { description: JWK Set }
+  /internal/auth/exchange:
+    post:
+      summary: Сервис↔сервис — обмен проверенной identity на пару токенов (X-Service-Key)
+      operationId: authExchange
+      x-krakend-audience: public
+      x-krakend-input-headers: [ X-Service-Key ]
+      x-krakend-ratelimit-ip: 10
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ExchangeRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPairWithUser' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /internal/auth/link:
+    post:
+      summary: Сервис↔сервис — привязка identity к существующему аккаунту (X-Service-Key)
+      operationId: authLink
+      x-krakend-audience: public
+      x-krakend-input-headers: [ X-Service-Key ]
+      x-krakend-ratelimit-ip: 10
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LinkRequest' } } }
+      responses:
+        '201': { description: Привязано, content: { application/json: { schema: { $ref: '#/components/schemas/Identity' } } } }
+        '409': { description: 'identity_taken (другой аккаунт → merge) или provider_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' } } } }
+        '422': { $ref: '#/components/responses/Validation' }
+  /internal/auth/merge-preview:
+    post:
+      summary: Сервис↔сервис — превью слияния при link-конфликте (X-Service-Key)
+      operationId: authMergePreview
+      x-krakend-audience: public
+      x-krakend-input-headers: [ X-Service-Key ]
+      x-krakend-ratelimit-ip: 10
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MergePreviewRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MergePreview' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'identity_not_found или current_not_found', content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' } } } }
+        '409': { description: 'same_account (owner == current)', content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' } } } }
+        '422': { $ref: '#/components/responses/Validation' }
+  /internal/auth/merge:
+    post:
+      summary: Сервис↔сервис — необратимое слияние аккаунтов (X-Service-Key)
+      operationId: authMerge
+      x-krakend-audience: public
+      x-krakend-input-headers: [ X-Service-Key ]
+      x-krakend-ratelimit-ip: 10
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MergeRequest' } } }
+      responses:
+        '200': { description: Слито, content: { application/json: { schema: { $ref: '#/components/schemas/MergeResult' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'identity_not_found или source_not_found (повтор после слияния)', content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' } } } }
+        '409': { description: 'same_account (owner == current)', content: { application/json: { schema: { $ref: '#/components/schemas/CodeError' } } } }
+        '422': { $ref: '#/components/responses/Validation' }
+  /v1/auth/refresh:
+    post:
+      summary: Ротация refresh-токена (reuse вне grace-окна отзывает семью)
+      operationId: authRefresh
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 30
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RefreshRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/logout:
+    post:
+      summary: Отзыв refresh (одной сессии или всех)
+      operationId: authLogout
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 30
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LogoutRequest' } } }
+      responses:
+        '204': { description: Отозвано (идемпотентно) }
+  /v1/auth/telegram:
+    post:
+      summary: Обмен Telegram initData на пару токенов
+      operationId: authTelegram
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 30
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TelegramAuthRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPairWithUser' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/telegram/widget:
+    post:
+      summary: Обмен данных Telegram Login Widget (веб) на пару токенов
+      operationId: authTelegramWidget
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 30
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TelegramWidgetRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPairWithUser' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/telegram/login/start:
+    post:
+      summary: Создать pending login-сессию для deep-link входа (фоллбэк виджета)
+      operationId: authTelegramLoginStart
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 30
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TelegramLoginStart' } } } }
+  /v1/auth/telegram/login/poll:
+    post:
+      summary: Опросить pending login-сессию (deep-link вход)
+      operationId: authTelegramLoginPoll
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 60
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TelegramLoginPollRequest' } } }
+      responses:
+        '200': { description: pending или готовая пара токенов }
+        '410': { description: login-код истёк или неизвестен }
+  /v1/me:
+    get:
+      summary: Профиль и привязанные способы входа
+      operationId: getMe
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      summary: Необратимое удаление аккаунта со всеми данными
+      operationId: deleteMe
+      responses:
+        '204': { description: Удалено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/me/export:
+    get:
+      summary: Полная выгрузка данных аккаунта (JSON)
+      operationId: exportMe
+      responses:
+        '200': { description: OK }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/me/identities/telegram:
+    post:
+      summary: Привязать Telegram (Mini App initData) к текущему аккаунту
+      operationId: linkTelegramIdentity
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TelegramAuthRequest' } } }
+      responses:
+        '201': { description: Привязано, content: { application/json: { schema: { $ref: '#/components/schemas/Identity' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: Telegram занят другим аккаунтом }
+  /v1/me/identities/{provider}:
+    delete:
+      summary: Отвязать способ входа (последний отвязать нельзя)
+      operationId: unlinkIdentity
+      parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
+      responses:
+        '204': { description: Отвязано }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Последний способ входа }
+  /v1/me/telegram/link-code:
+    post:
+      summary: Одноразовый код привязки бота (`/start <code>`)
+      operationId: telegramLinkCode
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LinkCode' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /v1/habits:
     get:
-      summary: Список активных привычек пользователя
+      summary: Список привычек пользователя (по умолчанию — только активные)
       operationId: listHabits
+      x-krakend-ratelimit-user: 5
+      parameters:
+        - { name: includeArchived, in: query, required: false, schema: { type: boolean } }
       responses:
         '200':
           description: OK
@@ -45,6 +251,22 @@ paths:
               schema: { $ref: '#/components/schemas/Habit' }
         '422': { $ref: '#/components/responses/Validation' }
   /v1/completions:
+    get:
+      summary: Отметки за период (календарь/heatmap), опционально по одной привычке
+      operationId: listCompletions
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, example: '2026-06-01' } }
+        - { name: to, in: query, required: true, schema: { type: string, example: '2026-06-30' } }
+        - { name: habitId, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Completion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       summary: Отметить выполнение (идемпотентно по clientId)
       operationId: checkIn
@@ -94,6 +316,12 @@ paths:
     post:
       summary: Архивировать привычку
       operationId: archiveHabit
+      parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
+      responses: { '204': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
+  /v1/habits/{id}/restore:
+    post:
+      summary: Снять привычку с архива
+      operationId: restoreHabit
       parameters: [ { name: id, in: path, required: true, schema: { type: string } } ]
       responses: { '204': { description: OK }, '404': { $ref: '#/components/responses/NotFound' } }
   /v1/habits/{id}/streak:
@@ -152,6 +380,8 @@ paths:
     get:
       summary: Публичный whitelist привычки по неугадываемому share-токену
       operationId: publicShare
+      x-krakend-audience: public
+      x-krakend-ratelimit-ip: 10
       security: [ ]          # публичный роут — БЕЗ bearerAuth (как /healthz)
       parameters: [ { name: shareId, in: path, required: true, schema: { type: string } } ]
       responses:
@@ -169,20 +399,23 @@ components:
         kind: { type: string, enum: [daily, weekly_n, custom_days] }
         n: { type: integer }
         daysMask: { type: integer }
-    Habit: # добавь поля к существующей схеме
+    Habit:
       type: object
-      required: [ id, title, frequency, targetCount, streak ]
+      required: [ id, title, frequency, targetCount, streak, shared ]
       properties:
         id: { type: string }
         title: { type: string }
         emoji: { type: string }
         color: { type: string }
         categoryId: { type: string, nullable: true }
+        categoryName: { type: string, nullable: true }
         frequency: { $ref: '#/components/schemas/Frequency' }
         targetCount: { type: integer }
         position: { type: integer }
         archivedAt: { type: string, format: date-time, nullable: true }
         streak: { type: integer }
+        shared: { type: boolean }
+        shareId: { type: string, nullable: true }
     UpdateHabitRequest:
       type: object
       properties:
@@ -255,6 +488,149 @@ components:
         value: { type: integer, default: 1 }
         note: { type: string }
         clientId: { type: string }
+    ExchangeRequest:
+      type: object
+      required: [ provider, subject ]
+      properties:
+        provider: { type: string, enum: [ google, github, email, telegram ] }
+        subject: { type: string }
+        email: { type: string }
+        emailVerified: { type: boolean, description: 'BFF подтвердил владение email — разрешает авто-линковку' }
+        displayName: { type: string }
+    LinkRequest:
+      allOf:
+        - $ref: '#/components/schemas/ExchangeRequest'
+        - type: object
+          required: [ userId ]
+          properties:
+            userId: { type: string }
+    RefreshRequest:
+      type: object
+      required: [ refreshToken ]
+      properties: { refreshToken: { type: string } }
+    LogoutRequest:
+      type: object
+      required: [ refreshToken ]
+      properties:
+        refreshToken: { type: string }
+        all: { type: boolean }
+    TelegramAuthRequest:
+      type: object
+      required: [ initData ]
+      properties: { initData: { type: string } }
+    TelegramWidgetRequest:
+      type: object
+      required: [ id, first_name, auth_date, hash ]
+      properties:
+        id: { type: integer, format: int64 }
+        first_name: { type: string }
+        last_name: { type: string }
+        username: { type: string }
+        photo_url: { type: string }
+        auth_date: { type: integer, format: int64 }
+        hash: { type: string }
+    TelegramLoginStart:
+      type: object
+      required: [ code, expiresInSec ]
+      properties:
+        code: { type: string }
+        expiresInSec: { type: integer }
+    TelegramLoginPollRequest:
+      type: object
+      required: [ code ]
+      properties: { code: { type: string } }
+    TokenPair:
+      type: object
+      required: [ accessToken, refreshToken, accessExpiresAt ]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        accessExpiresAt: { type: string, format: date-time }
+    TokenPairWithUser:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          properties:
+            user:
+              type: object
+              properties:
+                id: { type: string }
+                email: { type: string }
+                displayName: { type: string }
+    Identity:
+      type: object
+      required: [ provider, createdAt ]
+      properties:
+        provider: { type: string }
+        email: { type: string }
+        createdAt: { type: string, format: date-time }
+    Me:
+      type: object
+      required: [ id, identities, createdAt ]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        displayName: { type: string }
+        createdAt: { type: string, format: date-time }
+        identities:
+          type: array
+          items: { $ref: '#/components/schemas/Identity' }
+    LinkCode:
+      type: object
+      required: [ code, expiresIn ]
+      properties:
+        code: { type: string }
+        expiresIn: { type: integer, description: 'секунды до истечения' }
+    MergePreviewRequest:
+      type: object
+      required: [ userId, provider, subject ]
+      properties:
+        userId: { type: string }
+        provider: { type: string, enum: [ google, github, email, telegram ] }
+        subject: { type: string }
+    MergeRequest:
+      allOf:
+        - $ref: '#/components/schemas/MergePreviewRequest'
+        - type: object
+          required: [ direction ]
+          properties:
+            direction: { type: string, enum: [ into_current, into_other ] }
+    AccountSummary:
+      type: object
+      required: [ id, providers, habitCount, completionCount, createdAt ]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        displayName: { type: string }
+        providers: { type: array, items: { type: string } }
+        habitCount: { type: integer }
+        completionCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+    MergePreview:
+      type: object
+      required: [ current, other ]
+      properties:
+        current: { $ref: '#/components/schemas/AccountSummary' }
+        other: { $ref: '#/components/schemas/AccountSummary' }
+    MergeResult:
+      type: object
+      required: [ survivorUserId, survivor ]
+      properties:
+        survivorUserId: { type: string }
+        survivor:
+          type: object
+          required: [ id, identities ]
+          properties:
+            id: { type: string }
+            email: { type: string }
+            displayName: { type: string }
+            identities:
+              type: array
+              items: { $ref: '#/components/schemas/Identity' }
+    CodeError:
+      type: object
+      required: [ code ]
+      properties: { code: { type: string } }
   responses:
     Unauthorized: { description: Неавторизован, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     NotFound: { description: Не найдено, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }

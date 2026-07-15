@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse-bot
+  namespace: pulse
+  labels: { app: pulse-bot }
+spec:
+  replicas: 1                       # long polling: строго один поллер на токен
+  strategy:
+    type: Recreate                  # НЕ RollingUpdate — иначе при выкате два поллера
+  selector:
+    matchLabels: { app: pulse-bot }
+  template:
+    metadata:
+      labels: { app: pulse-bot }
+    spec:
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bot
+          image: registry.example.com/pulse-bot@sha256:CHANGE_ME
+          envFrom:
+            - configMapRef: { name: pulse-config }
+            - secretRef:    { name: pulse-secrets }
+          ports:
+            - name: webhook             # используется только в webhook-режиме
+              containerPort: 8443
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits:   { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          # В webhook-режиме появляется HTTP /healthz на :8443 — тогда включить
+          # readiness/liveness httpGet на порт webhook. В long polling HTTP-сервера
+          # нет (пробы не добавляем, чтобы не ронять под).

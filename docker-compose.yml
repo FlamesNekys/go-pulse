@@ -74,7 +74,13 @@ services:
       PULSE_REDIS_ADDR: "redis:6379"
       PULSE_KAFKA_BROKER: "kafka:9094"
       PULSE_ADMIN_ADDR: ":6060"
+      # Приватный ключ эмитента приходит как env из `make up`
+      # (PULSE_AUTH_PRIVATE_KEY="$(cat private.pem)" ...) — многострочный PEM в
+      # env читается без проблем с правами файла. loadKeyPEM разэкранирует его.
       PULSE_AUTH_PRIVATE_KEY: "${PULSE_AUTH_PRIVATE_KEY:-}"
+      # Общий секрет канала BFF ↔ Go (/internal/auth/*). В dev — дефолт; ДОЛЖЕН
+      # совпадать с NUXT_PULSE_SERVICE_KEY на фронте.
+      PULSE_AUTH_SERVICE_KEY: "dev-only-insecure-service-key"
 
   pulse-notifier:
     build: {context: ., args: {SERVICE: notifier}}
@@ -91,22 +97,29 @@ services:
 
   pulse-bot:
     build: {context: ., args: {SERVICE: bot}}
-    depends_on: [kafka]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
     environment:
+      # Бот резолвит владельца привычки через identities (Postgres) и хранит
+      # одноразовые link-коды в Redis + консьюмит уведомления из Kafka.
+      PULSE_PG_DSN: "postgres://pulse:pulse@postgres:5432/pulse?sslmode=disable"
+      PULSE_REDIS_ADDR: "redis:6379"
       PULSE_KAFKA_BROKER: "kafka:9094"
       PULSE_TG_BOT_TOKEN: "${PULSE_TG_BOT_TOKEN:-}"
 
+  # Локальный гейтвей: используем СГЕНЕРИРОВАННЫЙ (из OpenAPI) plugin-less конфиг
+  # gateway/krakend.json — тот же, что едет в k8s. Он без блока `plugin`, поэтому
+  # запускается на ванильном образе krakend:2.13.7 (в нём нет .so-плагинов).
+  # jwk_url в нём = http://pulse-api:8080/... — резолвится по имени сервиса compose.
+  # Плагины (request-id/auth-context) тестируются отдельно образом Dockerfile.plugins
+  # с flexible-config (krakend.tmpl) — для базового прогона контура они не нужны.
   krakend:
     image: krakend:2.13.7
-    command: [ "run", "-c", "/etc/krakend/krakend.tmpl" ]
+    command: [ "run", "-c", "/etc/krakend/krakend.json" ]
     volumes:
-      - ./config/krakend:/etc/krakend:ro
-    environment:
-      - FC_ENABLE=1
-      - FC_SETTINGS=/etc/krakend/settings/dev
-      - FC_PARTIALS=/etc/krakend/partials
-      - FC_TEMPLATES=/etc/krakend/templates
-      - FC_OUT=/tmp/krakend.compiled.json
+      - ./gateway/krakend.json:/etc/krakend/krakend.json:ro
     ports: [ "8090:8090" ]
     depends_on: [ pulse-api ]
 

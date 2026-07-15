@@ -4,6 +4,7 @@
   "method": "GET",
   "output_encoding": "no-op",
   "input_headers": ["Authorization", "X-User-Id"],
+  "input_query_strings": ["includeArchived"],
   "extra_config": {
     "qos/ratelimit/router": {"max_rate": 20, "client_max_rate": 5, "strategy": "header", "key": "X-User-Id"},
     {{ template "auth_validator" . }}
@@ -110,6 +111,19 @@
 },
 {
   "endpoint": "/api/v1/completions",
+  "method": "GET",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "input_query_strings": ["from", "to", "habitId"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/completions", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/completions",
   "method": "POST",
   "output_encoding": "no-op",
   "input_headers": ["Authorization", "X-User-Id", "Content-Type"],
@@ -191,6 +205,90 @@
   },
   "backend": [
     {"url_pattern": "/v1/categories/{id}", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/habits/{id}/restore",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/habits/{id}/restore", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me",
+  "method": "GET",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me",
+  "method": "DELETE",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me/export",
+  "method": "GET",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me/export", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me/identities/telegram",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id", "Content-Type"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me/identities/telegram", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me/identities/{provider}",
+  "method": "DELETE",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me/identities/{provider}", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
+  ]
+},
+{
+  "endpoint": "/api/v1/me/telegram/link-code",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Authorization", "X-User-Id"],
+  "extra_config": {
+    {{ template "auth_validator" . }}
+  },
+  "backend": [
+    {"url_pattern": "/v1/me/telegram/link-code", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}
   ]
 }
 {{ end }}

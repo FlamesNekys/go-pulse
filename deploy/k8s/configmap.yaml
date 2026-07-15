@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-config
+  namespace: pulse
+data:                                   # значения ConfigMap — всегда строки
+  PULSE_ENV: "prod"
+  PULSE_HTTP_ADDR: ":8080"
+  PULSE_ADMIN_ADDR: ":6060"             # /metrics + pprof, наружу не публикуется
+  PULSE_SHUTDOWN_TIMEOUT: "10s"
+  PULSE_PG_MAX_CONNS: "10"
+  PULSE_REDIS_ADDR: "redis-master.data.svc.cluster.local:6379"
+  PULSE_REDIS_DB: "0"
+  PULSE_KAFKA_BROKER: "kafka-bootstrap.kafka.svc.cluster.local:9092"
+  PULSE_KAFKA_COMPLETIONS_TOPIC: "pulse.completions.v1"
+  PULSE_KAFKA_NOTIFICATIONS_TOPIC: "pulse.notifications.v1"
+  PULSE_KAFKA_GROUP: "pulse-notifier"
+  PULSE_KAFKA_DLQ: "pulse.completions.dlq.v1"
+  PULSE_KAFKA_SENDER_GROUP: "pulse-sender"
+  PULSE_KAFKA_NOTIFICATIONS_DLQ: "pulse.notifications.dlq.v1"
+  PULSE_AUTH_KID: "pulse-rs256-1"       # должен совпадать с kid ключа из pulse-secrets
+  PULSE_AUTH_ISSUER: "pulse-auth"
+  PULSE_AUTH_AUDIENCE: "pulse-api"
+  PULSE_AUTH_ACCESS_TTL: "5m"
+  PULSE_AUTH_REFRESH_TTL: "720h"
+  PULSE_AUTH_REFRESH_GRACE: "60s"
+  PULSE_OTLP_ENDPOINT: "otel-collector.observability.svc.cluster.local:4318"
+  # --- Telegram-бот ---
+  PULSE_TG_WEBAPP_URL: "https://app.pulse.example.com"   # Mini App: web_app-кнопки/меню
+  # webhook-режим (prod). Пусто => long polling. PublicURL должен совпасть с Ingress-путём.
+  PULSE_TG_WEBHOOK_URL: "https://api.pulse.example.com/tg/webhook"
+  PULSE_TG_WEBHOOK_ADDR: ":8443"                         # локальный listen (TLS терминирует ingress)
+  # Планировщик напоминаний (локальные часы; per-user переопределяет через /reminders):
+  PULSE_TG_NUDGE_HOUR: "8"                               # дефолтный час утреннего пинка; <0 выкл
+  PULSE_TG_DIGEST_DAY: "1"                               # день недельного дайджеста (0=Вс..6=Сб); <0 выкл
+  PULSE_TG_DIGEST_HOUR: "9"                              # час дайджеста

@@ -35,8 +35,13 @@ func main() {
 	key := k.(*rsa.PrivateKey)
 
 	header := map[string]string{"alg": "RS256", "typ": "JWT", "kid": "pulse-rs256-1"}
+	// iss/aud обязаны совпадать с auth/validator гейтвея (issuer=pulse-auth,
+	// audience=pulse-api), иначе KrakenD отклонит токен 401 даже при валидной
+	// подписи. Значения — дефолты dev/prod-конфига (settings/*/env.json, configmap).
 	claims := map[string]any{
 		"sub": "u1",
+		"iss": "pulse-auth",
+		"aud": "pulse-api",
 		"iat": time.Now().Unix(),
 		"exp": time.Now().Add(time.Hour).Unix(),
 	}

@@ -6,7 +6,10 @@ endif
 help: ## Показать список команд
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 up:           ## Поднять инфраструктуру
-	docker compose up --build
+	# Ключ эмитента читаем из private.pem и передаём как env (многострочный PEM):
+	# так его подхватывает pulse-api через ${PULSE_AUTH_PRIVATE_KEY} в compose,
+	# без монтирования файла (иначе nonroot-контейнер не может прочитать 0600-файл).
+	PULSE_AUTH_PRIVATE_KEY="$$(cat private.pem 2>/dev/null)" docker compose up --build
 down:         ## Остановить и удалить
 	docker compose down -v
 run-api:      ## Локально запустить API
@@ -43,3 +46,23 @@ krakend-check: ## Собрать и проверить flexible-config KrakenD
 	  -e FC_TEMPLATES=/etc/krakend/templates \
 	  -e FC_OUT=/etc/krakend/krakend.compiled.json \
 	  krakend:2.13.7 check -t -c krakend.tmpl
+gw-gen:       ## Сгенерировать KrakenD-конфиг и per-audience swagger из OpenAPI
+	go run ./cmd/gwgen -spec api/openapi.yaml -out gateway/krakend.generated.json -docs docs
+	cp gateway/krakend.generated.json gateway/krakend.json
+gw-verify: gw-gen ## Проверить, что сгенерированный конфиг не разошёлся с закоммиченным
+	git diff --exit-code gateway/krakend.generated.json gateway/krakend.json docs/ deploy/k8s/krakend-configmap.yaml
+gw-k8s: gw-gen ## Обновить ConfigMap гейтвея (k8s) из сгенерированного конфига
+	@{ \
+	  echo '# ConfigMap гейтвея. НЕ редактировать руками: содержимое — gateway/krakend.generated.json,'; \
+	  echo '# который генерируется из api/openapi.yaml (`make gw-gen`). Обновление: `make gw-k8s`.'; \
+	  echo 'apiVersion: v1'; \
+	  echo 'kind: ConfigMap'; \
+	  echo 'metadata:'; \
+	  echo '  name: krakend-config'; \
+	  echo '  namespace: pulse'; \
+	  echo 'data:'; \
+	  echo '  krakend.json: |'; \
+	  sed 's/^/    /' gateway/krakend.generated.json; \
+	} > deploy/k8s/krakend-configmap.yaml
+genjwks:      ## Сгенерировать RS256-пару (private.pem + gateway/jwk.json)
+	go run ./cmd/genjwks

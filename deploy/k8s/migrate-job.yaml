@@ -1,0 +1,28 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pulse-migrate-v1-0-0        # уникальное имя на релиз: шаблон Job неизменяем
+  namespace: pulse
+spec:
+  backoffLimit: 2                   # 3 попытки суммарно, дальше — руками
+  ttlSecondsAfterFinished: 3600     # завершённый Job сам удалится через час
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: atlas
+          image: registry.example.com/pulse-migrate@sha256:CHANGE_ME
+          args:
+            - migrate
+            - apply
+            - --dir
+            - file:///migrations
+            - --url
+            - $(PULSE_PG_DSN)       # $(VAR) подставит kubelet из env ниже
+          env:
+            - name: PULSE_PG_DSN
+              valueFrom:
+                secretKeyRef: { name: pulse-secrets, key: PULSE_PG_DSN }

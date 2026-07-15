@@ -14,15 +14,42 @@ import (
 
 // HabitStore — что HTTP-слою нужно от хранилища привычек.
 type HabitStore interface {
-	ListActive(ctx context.Context, userID string) ([]domain.Habit, error)
+	// List возвращает привычки пользователя; includeArchived=false — только активные.
+	List(ctx context.Context, userID string, includeArchived bool) ([]domain.Habit, error)
 	Create(ctx context.Context, h domain.Habit) error
 	// Get возвращает привычку по (id, userID) или domain.ErrNotFound.
 	// Инвариант: HTTP-слой никогда не оперирует привычкой чужого пользователя.
 	Get(ctx context.Context, userID, id string) (domain.Habit, error)
 	Update(ctx context.Context, userID, id string, p domain.HabitPatch) (domain.Habit, error)
 	Archive(ctx context.Context, userID, id string) error
+	// Restore снимает привычку с архива (обратная операция Archive).
+	Restore(ctx context.Context, userID, id string) error
 	Delete(ctx context.Context, userID, id string) error
 	Reorder(ctx context.Context, userID string, orderedIDs []string) error
+}
+
+// UserStore — аккаунт и его привязки (реализует postgres.AuthRepo).
+type UserStore interface {
+	GetUser(ctx context.Context, id string) (domain.User, error)
+	ListIdentities(ctx context.Context, userID string) ([]domain.Identity, error)
+	// LinkIdentity привязывает identity к существующему аккаунту.
+	// ErrIdentityTaken — занята другим аккаунтом; ErrConflict — у аккаунта
+	// уже привязан другой subject этого провайдера.
+	LinkIdentity(ctx context.Context, userID string, c domain.IdentityClaim) (domain.Identity, error)
+	// UnlinkIdentity — ErrLastIdentity при попытке отвязать последний способ входа.
+	UnlinkIdentity(ctx context.Context, userID, provider string) error
+	// DeleteUser удаляет аккаунт со ВСЕМИ данными (необратимо).
+	DeleteUser(ctx context.Context, userID string) error
+	ExportUser(ctx context.Context, userID string) (domain.UserExport, error)
+	// FindUserIDByIdentity — владелец (provider, subject) или ErrNotFound.
+	// Резолвит «другой» аккаунт при слиянии link-конфликта.
+	FindUserIDByIdentity(ctx context.Context, provider, subject string) (string, error)
+	// AccountSummary — сводка аккаунта для превью слияния (счётчики + провайдеры).
+	AccountSummary(ctx context.Context, userID string) (domain.AccountSummary, error)
+	// MergeAccounts переносит данные source→survivor одной транзакцией и удаляет
+	// source (identities/habits/completions/categories/habit_shares + refresh_tokens).
+	// Коллизия одного провайдера у обоих — identity source по нему удаляется.
+	MergeAccounts(ctx context.Context, survivorID, sourceID string) (domain.MergeResult, error)
 }
 
 // CompletionStore — операции с отметками, нужные HTTP-слою.
@@ -32,6 +59,9 @@ type CompletionStore interface {
 	// Range возвращает отметки пользователя за [from, to] (включительно),
 	// опционально по одной привычке (habitID == "" → по всем).
 	Range(ctx context.Context, userID, habitID, from, to string) ([]domain.Completion, error)
+	// RecentDates — последние done-даты привычки (для синхронного пересчёта
+	// стрика после отметки; порядок для streak.Current не важен).
+	RecentDates(ctx context.Context, habitID string, limit int) ([]string, error)
 }
 
 // CategoryStore — CRUD категорий.
@@ -72,6 +102,12 @@ type Pinger interface {
 type StreakReader interface {
 	// GetMany возвращает известные стрики; отсутствующие ключи опускаются.
 	GetMany(ctx context.Context, habitIDs []string) (map[string]int, error)
+	// Invalidate удаляет стрик-кэш перечисленных привычек (лениво пересчитаются
+	// notifier'ом при следующей отметке). Ключ — per-habit (streak:<habitID>).
+	Invalidate(ctx context.Context, habitIDs ...string) error
+	// Set кладёт пересчитанный стрик в кэш — синхронный пересчёт после отметки
+	// (не ждём notifier, иначе при неработающем консьюмере стрик остаётся 0).
+	Set(ctx context.Context, habitID string, value int) error
 }
 
 // ShareStore — публичные ссылки на привычки.
@@ -83,4 +119,7 @@ type ShareStore interface {
 	GetByID(ctx context.Context, shareID string) (domain.HabitShare, error)
 	// DeleteByHabit — отзыв владельцем; идемпотентно (нет строки ≠ ошибка).
 	DeleteByHabit(ctx context.Context, userID, habitID string) error
+	// ListByUser — все ссылки владельца одним запросом: habitID -> shareID.
+	// Для батч-обогащения фида share-состоянием без N+1 (зеркалит StreakReader.GetMany).
+	ListByUser(ctx context.Context, userID string) (map[string]string, error)
 }

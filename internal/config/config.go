@@ -35,7 +35,8 @@ type Auth struct {
 	Audience      string        // aud, напр. "pulse-api"
 	AccessTTL     time.Duration // время жизни access-JWT
 	RefreshTTL    time.Duration // время жизни refresh
-	ServiceKey    string        // общий секрет канала /internal/auth/exchange
+	RefreshGrace  time.Duration // окно прощения гонки ротации refresh
+	ServiceKey    string        // общий секрет каналов /internal/auth/*
 }
 
 type Postgres struct {
@@ -55,12 +56,32 @@ type Kafka struct {
 	NotificationsTopic string
 	ConsumerGroup      string
 	DLQTopic           string
+	SenderGroup        string // группа консьюмера уведомлений (pulse-bot)
+	NotificationsDLQ   string
 }
 
 type Telegram struct {
 	BotToken string
-	// WebhookURL пуст => long polling (удобно в dev).
+	// WebhookURL пуст => long polling (удобно в dev). Непуст => webhook-режим
+	// (prod): публичный HTTPS-URL, на который Telegram шлёт апдейты (за ingress/LB).
 	WebhookURL string
+	// WebhookAddr — локальный адрес HTTP-листенера бота для апдейтов вебхука
+	// (TLS терминирует ingress). Действует только в webhook-режиме.
+	WebhookAddr string
+	// WebhookSecret — секрет заголовка X-Telegram-Bot-Api-Secret-Token; бот
+	// отклоняет апдейты без него (constant-time сравнение, иначе 403).
+	WebhookSecret string
+	// WebAppURL — URL уже существующего Mini App: web_app-кнопки и menu-button
+	// ведут на него. Пусто => web_app-кнопки/меню не показываем.
+	WebAppURL string
+	// NudgeHour — ЛОКАЛЬНЫЙ час (0-23) утреннего «пинка» по умолчанию; <0 —
+	// пинок по умолчанию выключен (пользователь всё равно может задать свой час).
+	NudgeHour int
+	// DigestWeekday — день недельного дайджеста (0=Вс..6=Сб, как time.Weekday);
+	// дефолт 1 (Пн); <0 отключает глобальный дайджест.
+	DigestWeekday int
+	// DigestHour — ЛОКАЛЬНЫЙ час (0-23) отправки недельного дайджеста.
+	DigestHour int
 }
 
 // Load читает окружение. Падает с понятной ошибкой, если обязательное
@@ -88,10 +109,18 @@ func Load() (Config, error) {
 			NotificationsTopic: getStr("PULSE_KAFKA_NOTIFICATIONS_TOPIC", "pulse.notifications.v1"),
 			ConsumerGroup:      getStr("PULSE_KAFKA_GROUP", "pulse-notifier"),
 			DLQTopic:           getStr("PULSE_KAFKA_DLQ", "pulse.completions.dlq.v1"),
+			SenderGroup:        getStr("PULSE_KAFKA_SENDER_GROUP", "pulse-sender"),
+			NotificationsDLQ:   getStr("PULSE_KAFKA_NOTIFICATIONS_DLQ", "pulse.notifications.dlq.v1"),
 		},
 		Telegram: Telegram{
-			BotToken:   getStr("PULSE_TG_BOT_TOKEN", ""),
-			WebhookURL: getStr("PULSE_TG_WEBHOOK_URL", ""),
+			BotToken:      getStr("PULSE_TG_BOT_TOKEN", ""),
+			WebhookURL:    getStr("PULSE_TG_WEBHOOK_URL", ""),
+			WebhookAddr:   getStr("PULSE_TG_WEBHOOK_ADDR", ":8443"),
+			WebhookSecret: getStr("PULSE_TG_WEBHOOK_SECRET", ""),
+			WebAppURL:     getStr("PULSE_TG_WEBAPP_URL", ""),
+			NudgeHour:     getInt("PULSE_TG_NUDGE_HOUR", -1),
+			DigestWeekday: getInt("PULSE_TG_DIGEST_DAY", 1),
+			DigestHour:    getInt("PULSE_TG_DIGEST_HOUR", 12),
 		},
 		Auth: Auth{
 			PrivateKeyPEM: loadKeyPEM(),
@@ -100,6 +129,7 @@ func Load() (Config, error) {
 			Audience:      getStr("PULSE_AUTH_AUDIENCE", "pulse-api"),
 			AccessTTL:     getDur("PULSE_AUTH_ACCESS_TTL", 5*time.Minute),
 			RefreshTTL:    getDur("PULSE_AUTH_REFRESH_TTL", 30*24*time.Hour),
+			RefreshGrace:  getDur("PULSE_AUTH_REFRESH_GRACE", time.Minute),
 			ServiceKey:    getStr("PULSE_AUTH_SERVICE_KEY", "dev-only-insecure-service-key"),
 		},
 	}
@@ -113,7 +143,12 @@ func Load() (Config, error) {
 // а в dev — из файла private.pem рядом с бинарём (его пишет cmd/genjwks).
 func loadKeyPEM() string {
 	if v := os.Getenv("PULSE_AUTH_PRIVATE_KEY"); v != "" {
-		return v
+		// Ключ мог прийти одной строкой (env/.env/k8s-secret): снимаем возможные
+		// кавычки по краям и разэкраниваем \n, чтобы pem.Decode увидел валидный
+		// блок. На «настоящем» многострочном PEM это no-op (там нет ни литералов
+		// \n, ни кавычек по краям).
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		return strings.ReplaceAll(v, "\\n", "\n")
 	}
 	if b, err := os.ReadFile("private.pem"); err == nil {
 		return string(b)
@@ -138,6 +173,9 @@ func (c Config) validateProd() error {
 	}
 	if c.Auth.ServiceKey == "dev-only-insecure-service-key" {
 		errs = append(errs, errors.New("config: PULSE_AUTH_SERVICE_KEY must be set in prod"))
+	}
+	if c.Telegram.WebhookURL != "" && c.Telegram.WebhookSecret == "" {
+		errs = append(errs, errors.New("config: PULSE_TG_WEBHOOK_SECRET must be set when Telegram webhook is enabled in prod"))
 	}
 	return errors.Join(errs...)
 }

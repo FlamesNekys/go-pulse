@@ -90,14 +90,15 @@ func exchangeInitData(ctx context.Context, body []byte) (string, error) {
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
 	}(resp.Body)
+	// pulse-api отдаёт camelCase (auth.TokenPair: accessToken/refreshToken)
 	var out struct {
-		AccessToken string `json:"access_token"`
+		AccessToken string `json:"accessToken"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", fmt.Errorf("decode auth resp: %w", err)
 	}
 	if out.AccessToken == "" {
-		return "", fmt.Errorf("empty access_token")
+		return "", fmt.Errorf("empty accessToken")
 	}
 	return out.AccessToken, nil
 }

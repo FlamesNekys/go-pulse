@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse-api
+  namespace: pulse
+  labels: { app: pulse-api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pulse-api }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1            # во время выката: до 3 подов…
+      maxUnavailable: 0      # …и ни одного недоступного
+  template:
+    metadata:
+      labels: { app: pulse-api }
+    spec:
+      terminationGracePeriodSeconds: 20   # > preStop(5с) + PULSE_SHUTDOWN_TIMEOUT(10с)
+      securityContext:                    # уровень пода
+        runAsNonRoot: true
+        runAsUser: 65532                  # uid nonroot из distroless
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: registry.example.com/pulse-api@sha256:CHANGE_ME
+          ports:
+            - { name: http,  containerPort: 8080 }
+            - { name: admin, containerPort: 6060 }   # /metrics + pprof, без Service
+          envFrom:
+            - configMapRef: { name: pulse-config }
+            - secretRef:    { name: pulse-secrets }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits:   { memory: 256Mi }
+          securityContext:                # уровень контейнера
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          startupProbe:                   # окно на медленный старт (коннекты к PG/Redis)
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30          # до 60 секунд на старт
+          livenessProbe:                  # «жив ли процесс» — БЕЗ внешних зависимостей
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:                 # «готов ли принимать трафик» — С зависимостями
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3             # хендлер сам ограничен 2с (WithTimeout)
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }       # нативный sleep (GA v1.34) — в distroless нет /bin/sleep

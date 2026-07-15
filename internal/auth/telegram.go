@@ -78,6 +78,53 @@ func parseTelegramUser(raw string) (TelegramUser, error) {
 	return TelegramUser{ID: u.ID, Username: u.Username, FirstName: u.FirstName}, nil
 }
 
+// WidgetData — поля Telegram Login Widget (веб-флоу входа на сайте, НЕ Mini App).
+type WidgetData struct {
+	ID        int64
+	FirstName string
+	LastName  string
+	Username  string
+	PhotoURL  string
+	AuthDate  int64
+	Hash      string
+}
+
+// VerifyWidget проверяет подпись данных Telegram Login Widget и возвращает user.
+// Схема Login Widget ОТЛИЧАЕТСЯ от Mini App: secret = SHA256(botToken)
+// (у Mini App — HMAC("WebAppData", botToken)). data_check_string — присутствующие
+// пары key=value (кроме hash), отсортированные, через \n. maxAge — окно свежести.
+func VerifyWidget(d WidgetData, botToken string, maxAge time.Duration) (TelegramUser, error) {
+	if d.Hash == "" || d.ID == 0 {
+		return TelegramUser{}, ErrBadInitData
+	}
+	pairs := []string{
+		"auth_date=" + strconv.FormatInt(d.AuthDate, 10),
+		"first_name=" + d.FirstName,
+		"id=" + strconv.FormatInt(d.ID, 10),
+	}
+	if d.LastName != "" {
+		pairs = append(pairs, "last_name="+d.LastName)
+	}
+	if d.PhotoURL != "" {
+		pairs = append(pairs, "photo_url="+d.PhotoURL)
+	}
+	if d.Username != "" {
+		pairs = append(pairs, "username="+d.Username)
+	}
+	sort.Strings(pairs)
+	dcs := strings.Join(pairs, "\n")
+
+	secret := sha256.Sum256([]byte(botToken))
+	want := hex.EncodeToString(hmacSHA256(secret[:], []byte(dcs)))
+	if !hmac.Equal([]byte(want), []byte(d.Hash)) { // сравнение за постоянное время
+		return TelegramUser{}, ErrBadInitData
+	}
+	if time.Since(time.Unix(d.AuthDate, 0)) > maxAge {
+		return TelegramUser{}, fmt.Errorf("%w: stale auth_date", ErrBadInitData)
+	}
+	return TelegramUser{ID: d.ID, Username: d.Username, FirstName: d.FirstName}, nil
+}
+
 func hmacSHA256(key, data []byte) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write(data)

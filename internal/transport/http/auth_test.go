@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -18,12 +17,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/FlamesNekys/pulse-backend/internal/auth"
-	"github.com/FlamesNekys/pulse-backend/internal/domain"
+	"github.com/FlamesNekys/pulse-backend/internal/store/memory"
 )
 
 const (
@@ -33,94 +31,9 @@ const (
 
 var jsonHdr = map[string]string{"Content-Type": "application/json"}
 
-// --- in-memory реализация auth.Store для тестов ---
-
-type fakeAuthStore struct {
-	mu     sync.Mutex
-	users  map[string]string // provider|subject -> userID
-	byHash map[string]*domain.RefreshToken
-	byID   map[string]*domain.RefreshToken
-}
-
-func newFakeAuthStore() *fakeAuthStore {
-	return &fakeAuthStore{
-		users:  map[string]string{},
-		byHash: map[string]*domain.RefreshToken{},
-		byID:   map[string]*domain.RefreshToken{},
-	}
-}
-
-func (f *fakeAuthStore) UpsertUser(_ context.Context, u domain.User) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	key := u.Provider + "|" + u.Subject
-	if id, ok := f.users[key]; ok {
-		return id, nil
-	}
-	f.users[key] = u.ID
-	return u.ID, nil
-}
-
-func (f *fakeAuthStore) SaveRefresh(_ context.Context, t domain.RefreshToken) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	cp := t // byHash и byID указывают на один экземпляр — mutate виден отовсюду
-	f.byHash[t.TokenHash] = &cp
-	f.byID[t.ID] = &cp
-	return nil
-}
-
-func (f *fakeAuthStore) FindRefresh(_ context.Context, hash string) (domain.RefreshToken, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if rt, ok := f.byHash[hash]; ok {
-		return *rt, nil
-	}
-	return domain.RefreshToken{}, domain.ErrNotFound
-}
-
-func (f *fakeAuthStore) MarkUsed(_ context.Context, id string, at time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if rt, ok := f.byID[id]; ok {
-		rt.UsedAt = &at
-	}
-	return nil
-}
-
-func (f *fakeAuthStore) RevokeFamily(_ context.Context, familyID string, at time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, rt := range f.byID {
-		if rt.FamilyID == familyID && rt.RevokedAt == nil {
-			rt.RevokedAt = &at
-		}
-	}
-	return nil
-}
-
-func (f *fakeAuthStore) RevokeUser(_ context.Context, userID string, at time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, rt := range f.byID {
-		if rt.UserID == userID && rt.RevokedAt == nil {
-			rt.RevokedAt = &at
-		}
-	}
-	return nil
-}
-
-func (f *fakeAuthStore) RevokeByID(_ context.Context, id string, at time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if rt, ok := f.byID[id]; ok {
-		rt.RevokedAt = &at
-	}
-	return nil
-}
-
-// newAuthAPIForTest строит реальный auth.Service на свежей RSA-паре и фейк-сторе.
-func newAuthAPIForTest(t *testing.T) *AuthAPI {
+// newAuthAPIForTest строит реальный auth.Service на свежей RSA-паре поверх
+// общего memory-стора (та же семантика линковки, что и у postgres.AuthRepo).
+func newAuthAPIForTest(t *testing.T, store *memory.Store, grace time.Duration) *AuthAPI {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -135,13 +48,14 @@ func newAuthAPIForTest(t *testing.T) *AuthAPI {
 	if err != nil {
 		t.Fatalf("keyset: %v", err)
 	}
-	svc := auth.New(newFakeAuthStore(), keys, auth.TokenParams{
-		Issuer:     "pulse-auth",
-		Audience:   "pulse-api",
-		AccessTTL:  5 * time.Minute,
-		RefreshTTL: 30 * 24 * time.Hour,
+	svc := auth.New(store.Users(), keys, auth.TokenParams{
+		Issuer:       "pulse-auth",
+		Audience:     "pulse-api",
+		AccessTTL:    5 * time.Minute,
+		RefreshTTL:   30 * 24 * time.Hour,
+		RefreshGrace: grace, // 0 = строгий reuse-detection
 	}, testBotToken)
-	return NewAuthAPI(slog.New(slog.DiscardHandler), svc, testServiceKey)
+	return NewAuthAPI(slog.New(slog.DiscardHandler), svc, store.Users(), testServiceKey)
 }
 
 // --- HTTP-хелперы ---

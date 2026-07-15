@@ -51,6 +51,30 @@ func (r *CompletionRepo) RecentDates(ctx context.Context, habitID string, limit 
 	return dates, nil
 }
 
+// DoneDatesByUser возвращает все done-даты пользователя, сгруппированные по
+// привычке — одним запросом (без N+1). Сырьё для исторического максимума серии
+// (streak.Longest) в /stats.
+func (r *CompletionRepo) DoneDatesByUser(ctx context.Context, userID string) (map[string][]string, error) {
+	var rows []struct {
+		HabitID   string
+		LocalDate string
+	}
+	err := r.db.WithContext(ctx).
+		Model(&completionModel{}).
+		Select("habit_id", "local_date").
+		Where("user_id = ? AND status = ?", userID, "done").
+		Order("local_date asc").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("completions: done dates by user: %w", err)
+	}
+	out := make(map[string][]string)
+	for _, row := range rows {
+		out[row.HabitID] = append(out[row.HabitID], row.LocalDate)
+	}
+	return out, nil
+}
+
 // Range возвращает отметки пользователя за диапазон дат (включительно).
 // Строки-даты сравниваются лексикографически — для формата YYYY-MM-DD это корректно.
 func (r *CompletionRepo) Range(ctx context.Context, userID, habitID, from, to string) ([]domain.Completion, error) {

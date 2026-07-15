@@ -1,0 +1,2 @@
+FROM arigaio/atlas:1.2.3-alpine
+COPY migrations /migrations

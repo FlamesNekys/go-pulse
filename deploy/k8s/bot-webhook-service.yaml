@@ -1,0 +1,16 @@
+# Сервис приёма Telegram-вебхука (ТОЛЬКО в webhook-режиме: PULSE_TG_WEBHOOK_URL задан).
+# Telegram бьёт НЕ через KrakenD/`/api`, а напрямую в бот через Ingress → этот Service.
+# Аутентичность апдейта бот проверяет сам (X-Telegram-Bot-Api-Secret-Token, constant-time),
+# поэтому auth на гейтвее здесь не нужен. В long-polling-режиме Service не используется.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulse-bot
+  namespace: pulse
+  labels: { app: pulse-bot }
+spec:
+  selector: { app: pulse-bot }
+  ports:
+    - name: webhook
+      port: 8443
+      targetPort: webhook

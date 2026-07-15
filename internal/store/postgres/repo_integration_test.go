@@ -60,7 +60,7 @@ func TestHabitRepo_CreateAndList(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	got, err := repo.ListActive(ctx, "u1")
+	got, err := repo.List(ctx, "u1", false)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestHabitRepo_CreateAndList(t *testing.T) {
 	}
 
 	// чужой пользователь не видит привычку
-	if other, _ := repo.ListActive(ctx, "u2"); len(other) != 0 {
+	if other, _ := repo.List(ctx, "u2", false); len(other) != 0 {
 		t.Fatalf("изоляция по user_id нарушена: %+v", other)
 	}
 }
@@ -149,6 +149,15 @@ func TestShareRepo_CreateIdempotentGetDelete(t *testing.T) {
 	}
 	if _, err := repo.GetByID(ctx, "nope"); err != domain.ErrNotFound {
 		t.Fatalf("GetByID(nope) = %v, want ErrNotFound", err)
+	}
+
+	// батч-обогащение фида: habitID -> shareID для владельца
+	byHabit, err := repo.ListByUser(ctx, "u1")
+	if err != nil {
+		t.Fatalf("list by user: %v", err)
+	}
+	if byHabit["h1"] != "sh1" {
+		t.Fatalf("ListByUser[h1] = %q, want sh1", byHabit["h1"])
 	}
 
 	// отзыв + идемпотентность отзыва

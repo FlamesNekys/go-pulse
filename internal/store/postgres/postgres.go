@@ -72,22 +72,42 @@ func (s *Store) Completions() *CompletionRepo { return &CompletionRepo{db: s.db}
 
 // --- GORM-модели (persistence) отдельно от доменных типов ---
 
-// userModel — учётная запись. Identity приходит из внешнего провайдера
-// (OAuth/magic-link), проверенного BFF; бэкенд хранит только связку и профиль.
+// userModel — аккаунт Pulse. Способы входа — в identityModel (1:N).
+// Канонический email уникален среди непустых: он — ключ авто-линковки
+// провайдеров, двух аккаунтов с одним email существовать не должно.
 type userModel struct {
-	ID       string `gorm:"primaryKey"`
-	Provider string `gorm:"uniqueIndex:uniq_provider_subject,priority:1"`
-	// "github" | "google" | "telegram" | "email"
-	Subject     string `gorm:"uniqueIndex:uniq_provider_subject,priority:2"` // стабильный id у провайдера
-	Email       string `gorm:"index"`
+	ID          string `gorm:"primaryKey"`
+	Email       string `gorm:"uniqueIndex:uniq_users_email,where:email <> ''"`
 	DisplayName string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// Предпочтения напоминаний бота (форматы согласованы с веб-D1):
+	// Timezone — IANA-зона; NudgeHour — локальный час пинка (NULL => глобальный
+	// дефолт); QuietFrom/QuietTo — тихие часы "HH:MM" локального времени.
+	Timezone  string `gorm:"default:Etc/UTC"`
+	NudgeHour *int
+	QuietFrom string `gorm:"default:23:00"`
+	QuietTo   string `gorm:"default:07:00"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (userModel) TableName() string {
 	return "users"
 }
+
+// identityModel — привязанный способ входа. Глобальная уникальность
+// (provider, subject) — арбитр гонок первых логинов: проигравший INSERT
+// получает конфликт и перечитывает победителя.
+type identityModel struct {
+	ID        string `gorm:"primaryKey"`
+	UserID    string `gorm:"index"`
+	Provider  string `gorm:"uniqueIndex:uniq_identities_provider_subject,priority:1"`
+	Subject   string `gorm:"uniqueIndex:uniq_identities_provider_subject,priority:2"`
+	Email     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (identityModel) TableName() string { return "identities" }
 
 // refreshTokenModel — opaque refresh. Храним ТОЛЬКО SHA-256 хэш (hex), не сам токен.
 // FamilyID связывает цепочку ротаций: reuse одного звена => отзыв всей семьи.
@@ -156,7 +176,7 @@ type categoryModel struct {
 type shareModel struct {
 	ID        string `gorm:"primaryKey"`
 	UserID    string `gorm:"uniqueIndex:uniq_share_user_habit,priority:1;index"`
-	HabitID   string `gorm:"uniqueIndex:uniq_share_user_habit,priority:1"`
+	HabitID   string `gorm:"uniqueIndex:uniq_share_user_habit,priority:2"`
 	CreatedAt time.Time
 }
 

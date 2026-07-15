@@ -1,10 +1,43 @@
 {{ define "public_endpoints" }}
 {
+  "endpoint": "/api/internal/auth/exchange",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["X-Service-Key", "Content-Type"],
+  "extra_config": {
+    "qos/ratelimit/router": {"max_rate": {{ .env.exchange_max_rate }}, "capacity": {{ .env.exchange_max_rate }}, "client_max_rate": {{ .env.exchange_client_max_rate }}, "client_capacity": {{ .env.exchange_client_max_rate }}, "every": "{{ .env.exchange_every }}", "strategy": "ip"}
+  },
+  "backend": [{"url_pattern": "/internal/auth/exchange", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+},
+{
+  "endpoint": "/api/internal/auth/link",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["X-Service-Key", "Content-Type"],
+  "extra_config": {
+    "qos/ratelimit/router": {"max_rate": {{ .env.exchange_max_rate }}, "capacity": {{ .env.exchange_max_rate }}, "client_max_rate": {{ .env.exchange_client_max_rate }}, "client_capacity": {{ .env.exchange_client_max_rate }}, "every": "{{ .env.exchange_every }}", "strategy": "ip"}
+  },
+  "backend": [{"url_pattern": "/internal/auth/link", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+},
+{
   "endpoint": "/api/v1/auth/refresh",
   "method": "POST",
   "output_encoding": "no-op",
   "input_headers": ["Content-Type"],
+  "extra_config": {
+    "qos/ratelimit/router": {"client_max_rate": {{ .env.auth_client_max_rate }}, "client_capacity": {{ .env.auth_client_max_rate }}, "every": "{{ .env.auth_every }}", "strategy": "ip"}
+  },
   "backend": [{"url_pattern": "/v1/auth/refresh", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
+},
+{
+  "endpoint": "/api/v1/auth/logout",
+  "method": "POST",
+  "output_encoding": "no-op",
+  "input_headers": ["Content-Type"],
+  "extra_config": {
+    "qos/ratelimit/router": {"client_max_rate": {{ .env.auth_client_max_rate }}, "client_capacity": {{ .env.auth_client_max_rate }}, "every": "{{ .env.auth_every }}", "strategy": "ip"}
+  },
+  "backend": [{"url_pattern": "/v1/auth/logout", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
 },
 {
   "endpoint": "/api/v1/auth/telegram",
@@ -12,15 +45,7 @@
   "output_encoding": "no-op",
   "input_headers": ["Content-Type"],
   "extra_config": {
-    "plugin/telegram-auto-auth": {
-      "name": ["pulse-telegram-auto-auth"],
-      "telegram-auto-auth": {
-        "alg": "RS256",
-        "kid": "pulse-rs256-1",
-        "keys_to_sign": ["access_token", "refresh_token"],
-        "jwk_local_path": "/etc/krakend/settings/dev/jwk_private.json"
-      }
-    }
+    "qos/ratelimit/router": {"client_max_rate": {{ .env.auth_client_max_rate }}, "client_capacity": {{ .env.auth_client_max_rate }}, "every": "{{ .env.auth_every }}", "strategy": "ip"}
   },
   "backend": [{"url_pattern": "/v1/auth/telegram", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
 },
@@ -29,7 +54,7 @@
   "method": "GET",
   "output_encoding": "no-op",
   "extra_config": {
-    "qos/ratelimit/router": {"max_rate": 50, "client_max_rate": 10, "strategy": "ip"}
+    "qos/ratelimit/router": {"max_rate": 50, "capacity": 50, "client_max_rate": 10, "client_capacity": 10, "every": "1s", "strategy": "ip"}
   },
   "backend": [{"url_pattern": "/public/share/{shareId}", "encoding": "no-op", "host": ["{{ .env.api_host }}"]}]
 }

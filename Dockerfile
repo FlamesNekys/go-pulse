@@ -1,5 +1,8 @@
-# syntax=docker/dockerfile:1
 # Аргумент SERVICE выбирает, какой бинарь собрать: api | notifier | bot.
+# (Директиву `# syntax=docker/dockerfile:1` убрали намеренно: этот Dockerfile
+# не использует BuildKit-only синтаксис, а её наличие заставляло Docker тянуть
+# frontend-образ docker/dockerfile:1 из Docker Hub — на нестабильной сети это
+# падало с TLS handshake timeout ещё до сборки.)
 FROM golang:1.26.4-alpine AS build
 ARG SERVICE=api
 WORKDIR /src

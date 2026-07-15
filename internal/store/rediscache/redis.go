@@ -77,3 +77,15 @@ func (c *Cache) SetJSON(ctx context.Context, key string, val any, ttl time.Durat
 func (c *Cache) Del(ctx context.Context, keys ...string) error {
 	return c.rdb.Del(ctx, keys...).Err()
 }
+
+// Once — атомарный «первый раз за период» (SET NX + TTL). Возвращает true, если
+// ключ установил именно этот вызов. Планировщик так дедуплицирует доставку
+// пинка/дайджеста (одна отправка на пользователя в сутки/неделю даже при
+// нескольких тиках, рестарте или гонке инстансов).
+func (c *Cache) Once(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	ok, err := c.rdb.SetNX(ctx, key, "1", ttl).Result()
+	if err != nil {
+		return false, fmt.Errorf("cache: setnx: %w", err)
+	}
+	return ok, nil
+}

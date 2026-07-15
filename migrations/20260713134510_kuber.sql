@@ -1,0 +1,4 @@
+-- Modify "identities" table
+ALTER TABLE "identities" ALTER COLUMN "user_id" DROP NOT NULL, ALTER COLUMN "provider" DROP NOT NULL, ALTER COLUMN "subject" DROP NOT NULL, ALTER COLUMN "email" DROP NOT NULL, ALTER COLUMN "email" DROP DEFAULT, ALTER COLUMN "created_at" DROP NOT NULL, ALTER COLUMN "updated_at" DROP NOT NULL;
+-- Modify "users" table
+ALTER TABLE "users" ALTER COLUMN "email" DROP NOT NULL, ALTER COLUMN "email" DROP DEFAULT;

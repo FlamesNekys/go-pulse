@@ -42,6 +42,22 @@ func (s *StreakCounter) Get(ctx context.Context, habitID string) (value int, ok 
 	return v, true, nil
 }
 
+// Invalidate удаляет стрик-кэш перечисленных привычек одним DEL. Значения
+// лениво пересчитает notifier при следующей отметке. Пустой список — no-op.
+func (s *StreakCounter) Invalidate(ctx context.Context, habitIDs ...string) error {
+	if len(habitIDs) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(habitIDs))
+	for _, id := range habitIDs {
+		keys = append(keys, key(id))
+	}
+	if err := s.rdb.Del(ctx, keys...).Err(); err != nil {
+		return fmt.Errorf("streak: invalidate: %w", err)
+	}
+	return nil
+}
+
 // GetMany читает стрики пачкой (MGET): один сетевой вызов на весь фид.
 func (s *StreakCounter) GetMany(ctx context.Context, habitIDs []string) (map[string]int, error) {
 	if len(habitIDs) == 0 {

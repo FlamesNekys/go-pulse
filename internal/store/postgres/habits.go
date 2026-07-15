@@ -12,19 +12,19 @@ import (
 	"github.com/FlamesNekys/pulse-backend/internal/domain"
 )
 
-// HabitRepo — доступ к привычкам через GORM.
-// Имеет методы ListActive/Create → удовлетворяет порт http.HabitStore.
+// HabitRepo — доступ к привычкам через GORM (удовлетворяет порт http.HabitStore).
 type HabitRepo struct {
 	db *gorm.DB
 }
 
-// ListActive возвращает неархивированные привычки пользователя.
-func (r *HabitRepo) ListActive(ctx context.Context, userID string) ([]domain.Habit, error) {
+// List возвращает привычки пользователя; includeArchived=false — только активные.
+func (r *HabitRepo) List(ctx context.Context, userID string, includeArchived bool) ([]domain.Habit, error) {
+	q := r.db.WithContext(ctx).Where("user_id = ?", userID)
+	if !includeArchived {
+		q = q.Where("archived_at IS NULL")
+	}
 	var models []habitModel
-	err := r.db.WithContext(ctx).
-		Where("user_id = ? AND archived_at IS NULL", userID).
-		Order("position asc").
-		Find(&models).Error
+	err := q.Order("position asc").Find(&models).Error
 	if err != nil {
 		return nil, fmt.Errorf("habits: list: %w", err)
 	}
@@ -113,6 +113,22 @@ func (r *HabitRepo) Archive(ctx context.Context, userID, id string) error {
 		Updates(map[string]any{"archived_at": now, "updated_at": now})
 	if res.Error != nil {
 		return fmt.Errorf("habits: archive: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// Restore снимает привычку с архива. Идемпотентности нет намеренно:
+// restore неархивной привычки — ошибка клиента (404), как и несуществующей.
+func (r *HabitRepo) Restore(ctx context.Context, userID, id string) error {
+	now := time.Now().UTC()
+	res := r.db.WithContext(ctx).Model(&habitModel{}).
+		Where("id = ? AND user_id = ? AND archived_at IS NOT NULL", id, userID).
+		Updates(map[string]any{"archived_at": nil, "updated_at": now})
+	if res.Error != nil {
+		return fmt.Errorf("habits: restore: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
 		return domain.ErrNotFound

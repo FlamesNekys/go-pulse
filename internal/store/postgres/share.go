@@ -29,7 +29,7 @@ func (r *ShareRepo) Create(ctx context.Context, s domain.HabitShare) (domain.Hab
 		Where("user_id = ? AND habit_id = ?", s.UserID, s.HabitID).First(&out).Error; err != nil {
 		return domain.HabitShare{}, fmt.Errorf("shares: read-back: %w", err)
 	}
-	return domain.HabitShare{ID: out.ID, UserID: out.UserID, HabitID: out.ID, CreatedAt: out.CreatedAt}, nil
+	return domain.HabitShare{ID: out.ID, UserID: out.UserID, HabitID: out.HabitID, CreatedAt: out.CreatedAt}, nil
 }
 
 func (r *ShareRepo) GetByID(ctx context.Context, shareID string) (domain.HabitShare, error) {
@@ -41,6 +41,19 @@ func (r *ShareRepo) GetByID(ctx context.Context, shareID string) (domain.HabitSh
 		return domain.HabitShare{}, fmt.Errorf("share: get: %w", err)
 	}
 	return domain.HabitShare{ID: m.ID, UserID: m.UserID, HabitID: m.HabitID, CreatedAt: m.CreatedAt}, nil
+}
+
+func (r *ShareRepo) ListByUser(ctx context.Context, userID string) (map[string]string, error) {
+	var models []shareModel
+	if err := r.db.WithContext(ctx).
+		Where("user_id = ?", userID).Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("shares: list by user: %w", err)
+	}
+	out := make(map[string]string, len(models))
+	for _, m := range models {
+		out[m.HabitID] = m.ID
+	}
+	return out, nil
 }
 
 func (r *ShareRepo) DeleteByHabit(ctx context.Context, userID, habitID string) error {

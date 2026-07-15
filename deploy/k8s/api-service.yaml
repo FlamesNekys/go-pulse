@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulse-api
+  namespace: pulse
+spec:
+  type: ClusterIP                   # виден ТОЛЬКО внутри кластера
+  selector: { app: pulse-api }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
