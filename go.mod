@@ -1,6 +1,6 @@
 module github.com/FlamesNekys/pulse-backend
 
-go 1.26.4
+go 1.26.5
 
 require (
 	ariga.io/atlas-provider-gorm v0.6.1
