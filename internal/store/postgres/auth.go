@@ -43,18 +43,41 @@ func (m identityModel) toDomain() domain.Identity {
 		Subject: m.Subject, Email: m.Email, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 }
 
+// errResolveRace — транзиентная гонка первых логинов одним провайдером/почтой:
+// перечитывание победителя ещё не видит только что закоммиченную строку
+// (read-committed). ResolveIdentity ловит её и повторяет попытку, наружу не отдаёт.
+var errResolveRace = errors.New("auth: resolve identity race")
+
 // ResolveIdentity — точка входа всех логинов. Порядок:
 //  1. identity уже известна → её владелец;
-//  2. верифицированный email совпал с каноническим email аккаунта → авто-линковка
-//     новой identity к нему (тот самый «google, потом magic link с той же почтой»);
+//  2. верифицированный email совпал с каноническим email аккаунта → авто-линковка;
 //  3. иначе — новый аккаунт + identity.
 //
-// Гонки решаются НЕ транзакцией, а уникальными индексами + перечитыванием
-// победителя: unique violation внутри tx оставил бы её в aborted-состоянии,
-// а здесь проигравший просто присоединяется к победителю. Единственный
-// побочный эффект — осиротевший user при проигрыше на шаге identity —
-// компенсируется удалением.
+// Гонки решаются уникальными индексами + перечитыванием победителя (не одной
+// транзакцией: unique violation внутри tx оставил бы её aborted). Транзиентный
+// промах перечитывания → errResolveRace → ретрай с коротким бэкоффом. Осиротевшего
+// user'а (проигрыш на шаге identity при email='') НЕ удаляем: гонка удаления
+// сносила общего владельца победившей identity. Пустые аккаунты без identity
+// безвредны (в них нельзя войти) и подчищаются отдельным sweeper'ом при нужде.
 func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) (domain.User, error) {
+	const maxAttempts = 6
+	for attempt := 0; ; attempt++ {
+		u, err := r.resolveIdentityOnce(ctx, c)
+		if !errors.Is(err, errResolveRace) {
+			return u, err
+		}
+		if attempt >= maxAttempts {
+			return domain.User{}, fmt.Errorf("auth: resolve identity: гонка не сошлась за %d попыток", maxAttempts)
+		}
+		select {
+		case <-ctx.Done():
+			return domain.User{}, ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 3 * time.Millisecond):
+		}
+	}
+}
+
+func (r *AuthRepo) resolveIdentityOnce(ctx context.Context, c domain.IdentityClaim) (domain.User, error) {
 	c = c.Normalize()
 	if c.Provider == "" || c.Subject == "" {
 		return domain.User{}, domain.ErrValidation
@@ -78,7 +101,6 @@ func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) 
 		}
 	}
 
-	createdNew := false
 	if !haveOwner {
 		email := ""
 		if c.EmailVerified {
@@ -91,12 +113,14 @@ func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) 
 			return domain.User{}, fmt.Errorf("auth: create user: %w", res.Error)
 		}
 		if res.RowsAffected == 0 {
-			// гонка первых логинов с одним верифицированным email — берём победителя
+			// гонка первых логинов с одним верифицированным email — берём победителя;
+			// он мог ещё не стать видимым (read-committed) → сигналим ретрай.
 			if err := db.Where("email = ?", owner.Email).First(&owner).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return domain.User{}, errResolveRace
+				}
 				return domain.User{}, fmt.Errorf("auth: reread user after conflict: %w", err)
 			}
-		} else {
-			createdNew = true
 		}
 	}
 
@@ -107,24 +131,15 @@ func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) 
 		return domain.User{}, fmt.Errorf("auth: create identity: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
-		if createdNew {
-			// Наш только что созданный аккаунт мог остаться без identity — убираем его.
-			// Но при верифицированном email несколько гонщиков перечитывают ОДНОГО
-			// канонического владельца (uniq_users_email), и победитель identity
-			// привязался именно к нему. Поэтому удаляем ТОЛЬКО user'а без единой
-			// identity — иначе снесли бы владельца победившей identity, осиротив её
-			// («read identity owner: record not found» у остальных гонщиков).
-			_ = db.Where(
-				"id = ? AND NOT EXISTS (SELECT 1 FROM identities WHERE identities.user_id = users.id)",
-				owner.ID,
-			).Delete(&userModel{}).Error
-		}
+		// identity уже занята победителем гонки — присоединяемся к его аккаунту.
+		// Своего осиротевшего owner'а НЕ удаляем (см. коммент к ResolveIdentity).
 		u, ok, err := r.userByIdentity(ctx, c, now)
 		if err != nil {
 			return domain.User{}, err
 		}
 		if !ok {
-			return domain.User{}, fmt.Errorf("auth: identity conflict without winner row")
+			// победившая identity ещё не видна (read-committed) → ретрай
+			return domain.User{}, errResolveRace
 		}
 		return u, nil
 	}
@@ -150,6 +165,10 @@ func (r *AuthRepo) userByIdentity(ctx context.Context, c domain.IdentityClaim, n
 	}
 	var u userModel
 	if err = db.Where("id = ?", ident.UserID).First(&u).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// владелец identity ещё не виден (гонка первых логинов) → ретрай
+			return domain.User{}, false, errResolveRace
+		}
 		return domain.User{}, false, fmt.Errorf("auth: read identity owner: %w", err)
 	}
 	du, err := r.refreshProfile(ctx, u, c, now)
