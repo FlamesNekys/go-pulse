@@ -9,10 +9,22 @@
 x-app-env: &app-env
   env_file: [.env.prod]
 
+# json-file с лимитами (диск не растёт бесконечно) + labels: их значения
+# json-file пишет в каждую строку лога (attrs) — так OTel Collector obs-стека
+# узнаёт имя compose-сервиса, читая логи напрямую с диска хоста.
+x-logging: &svc-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "3"
+      labels: "com.docker.compose.service,com.docker.compose.project"
+
 services:
   # ── init: self-signed TLS-cert для Postgres (sslmode=require в prod) ────────
   pg-init:
     image: alpine:3.20
+    <<: *svc-logging
     command:
       - sh
       - -ceu
@@ -34,7 +46,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     command:
       - postgres
       - -c
@@ -57,7 +69,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     # requirepass из env + AOF-персистентность
     command: ["sh", "-ceu", "exec redis-server --requirepass \"$$PULSE_REDIS_PASSWORD\" --appendonly yes"]
     volumes:
@@ -71,6 +83,7 @@ services:
 
   kafka:
     image: apache/kafka:4.0.2
+    <<: *svc-logging
     volumes:
       - kafkadata:/var/lib/kafka/data
     environment:
@@ -101,7 +114,7 @@ services:
   # ── миграции Postgres (Atlas) — гейт перед api/notifier ────────────────────
   migrate:
     image: arigaio/atlas:1.2.3-alpine
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     # Строковый command compose НЕ прогоняет через shell (shlex-split) —
     # "$${PULSE_PG_DSN}" уходил atlas'у литералом и apply падал на невалидном
     # URL. Явный sh -c разворачивает env в рантайме (env_file уже в контейнере).
@@ -116,8 +129,11 @@ services:
 
   pulse-api:
     image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-api:${TAG:-latest}
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     expose: ["8080"] # только внутренняя сеть; /healthz,/readyz для проб доступны на :8080
+    # obsnet — общая сеть с obs-стеком: OTLP-трейсы → otel-collector:4318
+    # (PULSE_OTLP_ENDPOINT) и скрейп admin-метрик :6060 коллектором.
+    networks: [default, obsnet]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -129,7 +145,7 @@ services:
 
   pulse-notifier:
     image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-notifier:${TAG:-latest}
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -139,7 +155,7 @@ services:
 
   pulse-bot:
     image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-bot:${TAG:-latest}
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     expose: ["8443"] # webhook-листенер за Caddy (TLS терминирует Caddy)
     depends_on:
       postgres: { condition: service_healthy }
@@ -150,6 +166,7 @@ services:
   # ── KrakenD: внутренний (за Caddy). Конфиг генерит CI (GW_CORS=prod-домен). ─
   krakend:
     image: krakend:2.13.7
+    <<: *svc-logging
     command: ["run", "-c", "/etc/krakend/krakend.json"]
     volumes:
       - ./gateway/krakend.json:/etc/krakend/krakend.json:ro
@@ -160,7 +177,7 @@ services:
   # ── Caddy: единственный внешний вход, авто-TLS (Let's Encrypt) ─────────────
   caddy:
     image: caddy:2-alpine
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     ports:
       - "80:80"
       - "443:443"
@@ -175,7 +192,7 @@ services:
   # ── Бэкапы Postgres → R2 (+ опц. Hetzner Storage Box), с ротацией ──────────
   backup:
     build: { context: ./deploy/backup }
-    <<: *app-env
+    <<: [*app-env, *svc-logging]
     volumes:
       - pgbackups:/backups
       # SSH-ключ для Hetzner Storage Box (только если SB_ENABLED=true):
@@ -184,6 +201,14 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     restart: unless-stopped
+
+networks:
+  default: {}
+  # Общая сеть с obs-стеком (deploy/observability). Создаётся заранее
+  # (CI это делает сам): docker network create pulse-obsnet
+  obsnet:
+    name: pulse-obsnet
+    external: true
 
 volumes:
   pgdata: {}

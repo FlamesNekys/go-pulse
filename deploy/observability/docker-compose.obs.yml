@@ -1,0 +1,104 @@
+# Наблюдаемость Pulse — ОТДЕЛЬНЫЙ compose-проект (name: pulse-obs).
+# Независим от app-стека: логи снимаются напрямую с json-файлов Docker
+# (/var/lib/docker/containers), поэтому видны логи ЛЮБОГО контейнера — включая
+# упавшие на старте (migrate) и короткоживущие. Метрики контейнеров — через
+# docker.sock, хост-метрики — через /hostfs. Падение app-стека НЕ влияет на
+# сбор; падение obs-стека НЕ влияет на приложение (OTLP-экспортёр Go молча
+# ретраит).
+#
+# Запуск (из /opt/pulse):
+#   docker network inspect pulse-obsnet >/dev/null 2>&1 || docker network create pulse-obsnet
+#   docker compose --env-file .env.obs -f deploy/observability/docker-compose.obs.yml up -d
+#
+# Доступ к Grafana — ТОЛЬКО через SSH-туннель (порт слушает 127.0.0.1 VPS):
+#   ssh -i ~/.ssh/pulse_deploy -N -L 3001:127.0.0.1:3001 root@<IP>
+#   → http://localhost:3001 (admin / GRAFANA_ADMIN_PASSWORD из .env.obs)
+
+name: pulse-obs
+
+services:
+  # ── OTel Collector — единая точка сбора: логи/метрики/трейсы ───────────────
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.153.0
+    user: "0:0" # чтение docker-логов и docker.sock требует root
+    command: ["--config", "/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /:/hostfs:ro
+      - otelstate:/var/lib/otelcol # чекпоинты filelog — без потерь при рестарте
+    networks: [default, obsnet]
+    restart: unless-stopped
+    depends_on: [loki, tempo, prometheus]
+
+  # ── Loki — хранилище логов (single-binary, filesystem) ─────────────────────
+  loki:
+    image: grafana/loki:3.7.3
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    networks: [default]
+    restart: unless-stopped
+
+  # ── Tempo — хранилище трейсов (single-binary, local) ───────────────────────
+  tempo:
+    image: grafana/tempo:2.10.0
+    user: root # право записи в именованный volume
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempodata:/var/tempo
+    networks: [default]
+    restart: unless-stopped
+
+  # ── Prometheus — хранилище метрик (remote-write приёмник для коллектора) ───
+  prometheus:
+    image: prom/prometheus:v3.13.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    networks: [default]
+    restart: unless-stopped
+
+  # ── Grafana — админка (datasources + дашборд задеплоены provisioning'ом) ───
+  grafana:
+    image: grafana/grafana:13.1.0
+    ports:
+      - "127.0.0.1:3001:3000" # только loopback VPS → доступ по SSH-туннелю
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env.obs}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    networks: [default]
+    restart: unless-stopped
+    depends_on: [loki, tempo, prometheus]
+
+networks:
+  default: {}
+  # Общая с app-стеком сеть: по ней pulse-api шлёт OTLP-трейсы в коллектор,
+  # а коллектор скрейпит pulse-api:6060/metrics. Создаётся заранее:
+  #   docker network create pulse-obsnet
+  obsnet:
+    name: pulse-obsnet
+    external: true
+
+volumes:
+  otelstate: {}
+  lokidata: {}
+  tempodata: {}
+  promdata: {}
+  grafanadata: {}

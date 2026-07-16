@@ -106,6 +106,8 @@ jobs:
             echo "Выполни ОДИН раз на VPS: sudo chown $(id -un): $DP/.env.prod && sudo chmod 600 $DP/.env.prod"
             exit 1
           fi
+          # Общая сеть с obs-стеком (external в compose) — создаём, если её нет.
+          docker network inspect pulse-obsnet >/dev/null 2>&1 || docker network create pulse-obsnet
           export TAG
           COMPOSE="docker compose --env-file .env.prod -f docker-compose.prod.yml"
           $COMPOSE pull

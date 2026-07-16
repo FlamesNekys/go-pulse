@@ -1,0 +1,164 @@
+# OTel Collector — единый пайплайн телеметрии Pulse.
+#
+# Логи:    filelog читает json-файлы Docker напрямую с хоста → видны логи ВСЕХ
+#          контейнеров (обоих compose-проектов), включая упавшие на старте и
+#          Exited (migrate). Имя compose-сервиса берётся из attrs — его пишет
+#          json-file драйвер (опция labels в app-compose). Чекпоинты чтения —
+#          в file_storage: рестарт коллектора не теряет и не дублирует строки.
+# Трейсы:  OTLP c pulse-api (PULSE_OTLP_ENDPOINT=otel-collector:4318) → Tempo.
+# Метрики: docker_stats (все контейнеры через docker.sock), hostmetrics (VPS),
+#          prometheus-скрейп pulse-api:6060 → remote-write в Prometheus.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  file_storage:
+    directory: /var/lib/otelcol
+    create_directory: true
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # ── логи всех Docker-контейнеров с диска хоста ──────────────────────────────
+  filelog/docker:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    start_at: beginning
+    storage: file_storage
+    include_file_path: true
+    retry_on_failure:
+      enabled: true
+    operators:
+      # json-file формат: {"log":"...","stream":"stdout","time":"...","attrs":{...}}
+      - type: json_parser
+        id: docker_json
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: "2006-01-02T15:04:05.999999999Z07:00"
+      - type: move
+        id: body_from_log
+        from: attributes.log
+        to: body
+      - type: move
+        id: iostream
+        from: attributes.stream
+        to: attributes["log.iostream"]
+      - type: remove
+        id: drop_time
+        field: attributes.time
+      # имя сервиса/проекта compose — из attrs (json-file опция labels)
+      - type: move
+        id: service_from_label
+        if: 'attributes.attrs != nil and attributes.attrs["com.docker.compose.service"] != nil'
+        from: attributes["attrs"]["com.docker.compose.service"]
+        to: resource["service.name"]
+      - type: move
+        id: project_from_label
+        if: 'attributes.attrs != nil and attributes.attrs["com.docker.compose.project"] != nil'
+        from: attributes["attrs"]["com.docker.compose.project"]
+        to: resource["compose.project"]
+      # короткий container id — из пути лог-файла
+      - type: regex_parser
+        id: cid
+        parse_from: attributes["log.file.path"]
+        regex: "containers/(?P<container_id>[a-f0-9]{12})"
+        on_error: send_quiet
+      - type: move
+        id: cid_to_resource
+        if: "attributes.container_id != nil"
+        from: attributes.container_id
+        to: resource["container.id"]
+      - type: remove
+        id: drop_file_path
+        field: attributes["log.file.path"]
+      # прод-slog (и Caddy) пишут JSON {"level","msg",...} — достаём severity
+      - type: json_parser
+        id: app_json
+        if: 'body != nil and body matches "^\\s*\\{"'
+        parse_from: body
+        parse_to: attributes.app
+        severity:
+          parse_from: attributes.app.level
+        on_error: send_quiet
+
+  # ── метрики контейнеров (docker.sock — не зависит от сетей compose) ────────
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 30s
+    container_labels_to_metric_labels:
+      com.docker.compose.service: compose_service
+      com.docker.compose.project: compose_project
+
+  # ── метрики хоста (через /hostfs) ──────────────────────────────────────────
+  hostmetrics:
+    collection_interval: 30s
+    root_path: /hostfs
+    scrapers:
+      cpu: {}
+      load: {}
+      memory: {}
+      disk: {}
+      filesystem: {}
+      network: {}
+
+  # ── скрейп Prometheus-метрик pulse-api (admin :6060, через pulse-obsnet) ───
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: pulse-api
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["pulse-api:6060"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 128
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  # Loki 3.x принимает OTLP нативно на /otlp (экспортёр допишет /v1/logs)
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+    retry_on_failure:
+      enabled: true
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    resource_to_telemetry_conversion:
+      enabled: true # service.name и пр. → метки метрик
+
+service:
+  extensions: [health_check, file_storage]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    logs:
+      receivers: [otlp, filelog/docker]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp, docker_stats, hostmetrics, prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [prometheusremotewrite]
