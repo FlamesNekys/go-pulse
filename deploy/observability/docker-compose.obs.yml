@@ -16,10 +16,21 @@
 
 name: pulse-obs
 
+# Те же logging-labels, что в app-стеке: без них строки obs-контейнеров
+# приходят в Loki как unknown_service.
+x-logging: &svc-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "3"
+      labels: "com.docker.compose.service,com.docker.compose.project"
+
 services:
   # ── OTel Collector — единая точка сбора: логи/метрики/трейсы ───────────────
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.153.0
+    <<: *svc-logging
     user: "0:0" # чтение docker-логов и docker.sock требует root
     command: ["--config", "/etc/otelcol-contrib/config.yaml"]
     volumes:
@@ -35,6 +46,7 @@ services:
   # ── Loki — хранилище логов (single-binary, filesystem) ─────────────────────
   loki:
     image: grafana/loki:3.7.3
+    <<: *svc-logging
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./loki.yaml:/etc/loki/loki.yaml:ro
@@ -45,6 +57,7 @@ services:
   # ── Tempo — хранилище трейсов (single-binary, local) ───────────────────────
   tempo:
     image: grafana/tempo:2.10.0
+    <<: *svc-logging
     user: root # право записи в именованный volume
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes:
@@ -56,6 +69,7 @@ services:
   # ── Prometheus — хранилище метрик (remote-write приёмник для коллектора) ───
   prometheus:
     image: prom/prometheus:v3.13.1
+    <<: *svc-logging
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -71,6 +85,7 @@ services:
   # ── Grafana — админка (datasources + дашборд задеплоены provisioning'ом) ───
   grafana:
     image: grafana/grafana:13.1.0
+    <<: *svc-logging
     ports:
       - "127.0.0.1:3001:3000" # только loopback VPS → доступ по SSH-туннелю
     environment:

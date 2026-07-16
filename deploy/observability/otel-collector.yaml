@@ -93,6 +93,16 @@ receivers:
     container_labels_to_metric_labels:
       com.docker.compose.service: compose_service
       com.docker.compose.project: compose_project
+    # Явно включаем метрики дашборда — не зависим от дефолтов версии receiver'а.
+    metrics:
+      container.cpu.utilization:
+        enabled: true
+      container.memory.usage.total:
+        enabled: true
+      container.restarts:
+        enabled: true
+      container.uptime:
+        enabled: true
 
   # ── метрики хоста (через /hostfs) ──────────────────────────────────────────
   hostmetrics:

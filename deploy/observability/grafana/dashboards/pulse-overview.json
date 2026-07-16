@@ -1,47 +1,84 @@
 {
   "uid": "pulse-overview",
   "title": "Pulse · Обзор",
-  "tags": ["pulse"],
+  "tags": [
+    "pulse"
+  ],
   "schemaVersion": 39,
   "editable": true,
   "refresh": "30s",
-  "time": { "from": "now-3h", "to": "now" },
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
   "panels": [
     {
       "type": "row",
       "title": "Ошибки (все контейнеры, включая упавшие)",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "collapsed": false,
       "panels": []
     },
     {
       "type": "timeseries",
       "title": "Ошибки в логах по сервисам",
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 8, "w": 10, "x": 0, "y": 1 },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 0,
+        "y": 1
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (service_name) (count_over_time({service_name=~\".+\"} | detected_level=~\"error|fatal|critical\" [$__auto]))",
+          "expr": "sum by (service_name) (count_over_time({service_name=~\".+\", compose_project!=\"pulse-obs\"} | detected_level=~\"error|fatal|critical\" [$__auto]))",
           "queryType": "range",
           "legendFormat": "{{service_name}}"
         }
       ],
       "fieldConfig": {
-        "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 60 }, "unit": "short" },
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60
+          },
+          "unit": "short"
+        },
         "overrides": []
       },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     },
     {
       "type": "logs",
       "title": "Последние ошибки и варнинги",
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 8, "w": 14, "x": 10, "y": 1 },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 10,
+        "y": 1
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "{service_name=~\".+\"} | detected_level=~\"warn|error|fatal|critical\"",
+          "expr": "{service_name=~\".+\", compose_project!=\"pulse-obs\"} | detected_level=~\"warn|error|fatal|critical\"",
           "queryType": "range"
         }
       ],
@@ -57,8 +94,16 @@
     {
       "type": "logs",
       "title": "Логи выбранного сервиса (переменная сверху)",
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 9 },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
       "targets": [
         {
           "refId": "A",
@@ -78,50 +123,109 @@
     {
       "type": "row",
       "title": "Контейнеры и хост",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
       "collapsed": false,
       "panels": []
     },
     {
       "type": "stat",
       "title": "Контейнеров в работе",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 19 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 19
+      },
       "targets": [
-        { "refId": "A", "expr": "count(container_memory_usage_total)", "instant": true }
+        {
+          "refId": "A",
+          "expr": "count(container_memory_usage_total_bytes or container_memory_usage_total)",
+          "instant": true
+        }
       ],
-      "options": { "colorMode": "value", "graphMode": "none" }
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none"
+      }
     },
     {
       "type": "stat",
       "title": "pulse-api scrape (up)",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 19 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 19
+      },
       "targets": [
-        { "refId": "A", "expr": "max(up{job=\"pulse-api\"})", "instant": true }
+        {
+          "refId": "A",
+          "expr": "max(up{job=\"pulse-api\"})",
+          "instant": true
+        }
       ],
       "fieldConfig": {
         "defaults": {
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
-              { "color": "green", "value": 1 }
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
             ]
           },
           "mappings": [
-            { "type": "value", "options": { "1": { "text": "UP" }, "0": { "text": "DOWN" } } }
+            {
+              "type": "value",
+              "options": {
+                "1": {
+                  "text": "UP"
+                },
+                "0": {
+                  "text": "DOWN"
+                }
+              }
+            }
           ]
         },
         "overrides": []
       },
-      "options": { "colorMode": "background", "graphMode": "none" }
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none"
+      }
     },
     {
       "type": "stat",
       "title": "RAM хоста (исп.)",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 19 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 19
+      },
       "targets": [
         {
           "refId": "A",
@@ -129,51 +233,117 @@
           "instant": true
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none" }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none"
+      }
     },
     {
       "type": "timeseries",
       "title": "RAM по контейнерам",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 19
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (compose_service) (container_memory_usage_total)",
+          "expr": "sum by (compose_service) (container_memory_usage_total_bytes or container_memory_usage_total)",
           "legendFormat": "{{compose_service}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "fillOpacity": 10 } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull"] } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
     },
     {
       "type": "timeseries",
       "title": "CPU по контейнерам",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 23 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (compose_service) (container_cpu_utilization)",
+          "expr": "sum by (compose_service) ((container_cpu_utilization_ratio or container_cpu_utilization) * 100)",
           "legendFormat": "{{compose_service}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "percent", "custom": { "fillOpacity": 10 } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     },
     {
       "type": "row",
       "title": "pulse-api · HTTP",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
       "collapsed": false,
       "panels": []
     },
     {
       "type": "timeseries",
       "title": "RPS по статусам",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 28 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 28
+      },
       "targets": [
         {
           "refId": "A",
@@ -181,14 +351,35 @@
           "legendFormat": "{{status}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 15 } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 15
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     },
     {
       "type": "timeseries",
       "title": "Латентность p50 / p95 / p99",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 28 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 28
+      },
       "targets": [
         {
           "refId": "A",
@@ -206,14 +397,35 @@
           "legendFormat": "p99"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 10 } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     },
     {
       "type": "timeseries",
       "title": "5xx по маршрутам",
-      "datasource": { "type": "prometheus", "uid": "prom" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 28 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 28
+      },
       "targets": [
         {
           "refId": "A",
@@ -221,8 +433,22 @@
           "legendFormat": "{{route}}"
         }
       ],
-      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "bars", "fillOpacity": 60 } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "list", "placement": "bottom" } }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     }
   ],
   "templating": {
@@ -231,13 +457,28 @@
         "name": "service",
         "label": "Сервис",
         "type": "query",
-        "datasource": { "type": "loki", "uid": "loki" },
-        "query": { "label": "service_name", "refId": "LokiVariable", "type": 1 },
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "label": "service_name",
+          "refId": "LokiVariable",
+          "type": 1
+        },
         "refresh": 2,
         "multi": true,
         "includeAll": true,
         "allValue": ".+",
-        "current": { "selected": true, "text": ["All"], "value": ["$__all"] }
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
       }
     ]
   }
