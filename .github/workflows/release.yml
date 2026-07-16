@@ -84,11 +84,31 @@ jobs:
             "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ secrets.DEPLOY_PATH }}/"
 
       - name: Pull & up on VPS
+        env:
+          TAG_REF: ${{ github.ref_name }} # тег vX.Y.Z
         run: |
+          TAG_CLEAN="${TAG_REF#v}"
           ssh -p "${{ secrets.SSH_PORT || '22' }}" -i ~/.ssh/id_ed25519 \
             "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
-            "cd '${{ secrets.DEPLOY_PATH }}' && \
-             export TAG='${GITHUB_REF_NAME#v}' && \
-             docker compose --env-file .env.prod -f docker-compose.prod.yml pull && \
-             docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans && \
-             docker image prune -f"
+            "TAG='${TAG_CLEAN}' DP='${{ secrets.DEPLOY_PATH }}' GHCR_USER='${{ github.actor }}' GHCR_TOKEN='${{ secrets.GITHUB_TOKEN }}' bash -s" <<'REMOTE'
+          set -e
+          cd "$DP"
+          # Логин VPS в GHCR прямо из пайплайна (образы приватные) — не нужен ручной docker login на сервере.
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          # .env.prod мог быть создан root'ом (0600) → деплой-юзер его не читает.
+          # Best-effort чиним владельца (нужен passwordless sudo); если нельзя — понятная ошибка.
+          if [ ! -r .env.prod ]; then
+            sudo -n chown "$(id -un):$(id -gn)" .env.prod 2>/dev/null || true
+            sudo -n chmod 600 .env.prod 2>/dev/null || true
+          fi
+          if [ ! -r .env.prod ]; then
+            echo "FATAL: $DP/.env.prod не читается пользователем $(id -un)."
+            echo "Выполни ОДИН раз на VPS: sudo chown $(id -un): $DP/.env.prod && sudo chmod 600 $DP/.env.prod"
+            exit 1
+          fi
+          export TAG
+          COMPOSE="docker compose --env-file .env.prod -f docker-compose.prod.yml"
+          $COMPOSE pull
+          $COMPOSE up -d --remove-orphans
+          docker image prune -f
+          REMOTE
