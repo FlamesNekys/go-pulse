@@ -102,10 +102,12 @@ services:
   migrate:
     image: arigaio/atlas:1.2.3-alpine
     <<: *app-env
-    command: >
-      migrate apply
-      --dir file:///migrations
-      --url "$${PULSE_PG_DSN}"
+    # Строковый command compose НЕ прогоняет через shell (shlex-split) —
+    # "$${PULSE_PG_DSN}" уходил atlas'у литералом и apply падал на невалидном
+    # URL. Явный sh -c разворачивает env в рантайме (env_file уже в контейнере).
+    entrypoint: ["/bin/sh", "-ceu"]
+    command:
+      - atlas migrate apply --dir file:///migrations --url "$${PULSE_PG_DSN}"
     volumes:
       - ./migrations:/migrations:ro
     depends_on:
