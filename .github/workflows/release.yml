@@ -1,0 +1,93 @@
+name: release
+
+# Триггер — тег версии vX.Y.Z. Собирает и пушит образы в GHCR, затем
+# деплоит на VPS (SSH → docker compose pull && up -d).
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # ── 1. Сборка и публикация образов api/notifier/bot в GHCR ─────────────────
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, notifier, bot]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/pulse-${{ matrix.service }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+            type=raw,value=latest
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: SERVICE=${{ matrix.service }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── 2. Деплой на VPS ───────────────────────────────────────────────────────
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      # Прод-конфиг гейтвея: CORS = публичный домен фронта (иначе браузер режет
+      # запросы). Генерим из OpenAPI — тем же gwgen, что и в dev.
+      - name: Generate prod gateway config
+        run: |
+          GW_CORS="${{ vars.GW_CORS }}" go run ./cmd/gwgen \
+            -spec api/openapi.yaml -out gateway/krakend.generated.json -docs docs
+          cp gateway/krakend.generated.json gateway/krakend.json
+
+      - name: Setup SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -p "${{ secrets.SSH_PORT || '22' }}" -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # Синхронизируем на VPS всё, что монтирует compose (конфиг гейтвея, миграции,
+      # backup/edge). .env.prod на сервере НЕ трогаем (нет --delete).
+      - name: Sync deploy files to VPS
+        run: |
+          rsync -az \
+            -e "ssh -p ${{ secrets.SSH_PORT || '22' }} -i ~/.ssh/id_ed25519" \
+            docker-compose.prod.yml gateway migrations deploy \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ secrets.DEPLOY_PATH }}/"
+
+      - name: Pull & up on VPS
+        run: |
+          ssh -p "${{ secrets.SSH_PORT || '22' }}" -i ~/.ssh/id_ed25519 \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+            "cd '${{ secrets.DEPLOY_PATH }}' && \
+             export TAG='${GITHUB_REF_NAME#v}' && \
+             docker compose --env-file .env.prod -f docker-compose.prod.yml pull && \
+             docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --remove-orphans && \
+             docker image prune -f"

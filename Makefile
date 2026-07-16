@@ -35,6 +35,14 @@ migrate-apply:  ## Применить миграции к БД ($$PULSE_PG_DSN)
 	atlas migrate apply --env local --url "$(PULSE_PG_DSN)"
 migrate-status: ## Показать статус миграций
 	atlas migrate status --env local --url "$(PULSE_PG_DSN)"
+migrate-all:        ## Миграции ОБОИХ проектов: apply (back Atlas + front nuxt db)
+	bash scripts/migrate-all.sh apply all
+migrate-all-status: ## Статус миграций обоих проектов (back + front)
+	bash scripts/migrate-all.sh status all
+migrate-all-gen:    ## Сгенерировать миграции обоих из схем (NAME=<имя> для back)
+	bash scripts/migrate-all.sh generate all
+migrate-front:      ## Применить миграции только фронта (../pulse, nuxt db migrate)
+	bash scripts/migrate-all.sh apply front
 test-int:     ## Интеграционные тесты (нужен запущенный Docker)
 	go test -tags=integration ./... -count=1
 krakend-check: ## Собрать и проверить flexible-config KrakenD

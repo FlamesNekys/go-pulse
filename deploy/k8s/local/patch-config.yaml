@@ -1,0 +1,13 @@
+# Локальные переопределения pulse-config: dev-режим (без строгой validateProd)
+# и адреса зависимостей на in-cluster сервисы из deps.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-config
+  namespace: pulse
+data:
+  PULSE_ENV: "dev"
+  PULSE_REDIS_ADDR: "redis:6379"
+  PULSE_KAFKA_BROKER: "kafka:9092"
+  PULSE_OTLP_ENDPOINT: ""
+  PULSE_TG_WEBHOOK_URL: ""              # локально — long polling (без Ingress/TLS)

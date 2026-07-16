@@ -1,0 +1,46 @@
+# Локальный оверлей для запуска всего контура в kind/minikube.
+#
+# Отличия от прод-манифестов (deploy/k8s/*):
+#  - образы registry.example.com/...@sha256:CHANGE_ME → локально собранные
+#    pulse-*:local (грузятся в кластер через `kind load` / `minikube image load`);
+#  - PG/Redis/Kafka поднимаются in-cluster (deps.yaml), а не managed;
+#  - PULSE_ENV=dev + адреса зависимостей на локальные сервисы (patch-config);
+#  - ingress/hpa НЕ включены: доступ через port-forward, HPA требует metrics-server;
+#  - secret НЕ включён: создаётся вручную (см. гайд), т.к. содержит приватный
+#    RS256-ключ, который не коммитится.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: pulse
+
+resources:
+  - ../namespace.yaml
+  - ../configmap.yaml
+  - ../krakend-configmap.yaml
+  - ../api-deployment.yaml
+  - ../api-service.yaml
+  - ../notifier-deployment.yaml
+  - ../bot-deployment.yaml
+  - ../krakend-deployment.yaml
+  - ../migrate-job.yaml
+  - ../pdb.yaml
+  - deps.yaml
+
+# Локальные образы (tag `local` → pullPolicy IfNotPresent, из реестра не тянутся).
+images:
+  - name: registry.example.com/pulse-api
+    newName: pulse-api
+    newTag: local
+  - name: registry.example.com/pulse-notifier
+    newName: pulse-notifier
+    newTag: local
+  - name: registry.example.com/pulse-bot
+    newName: pulse-bot
+    newTag: local
+  - name: registry.example.com/pulse-migrate
+    newName: pulse-migrate
+    newTag: local
+
+patches:
+  - path: patch-config.yaml
+  - path: patch-migrate.yaml

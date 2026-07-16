@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/FlamesNekys/pulse-backend/internal/domain"
 	"github.com/FlamesNekys/pulse-backend/internal/events"
@@ -77,8 +76,7 @@ func (n *Notifier) Handle(ctx context.Context, _ []byte, value []byte) error {
 	if err != nil {
 		return fmt.Errorf("notifier: recent dates: %w", err)
 	}
-	today := time.Now().UTC().Format("2006-01-02")
-	current := streak.Current(today, dates)
+	current := streak.Current(evt.LocalDate, dates)
 
 	if err := n.streaks.Set(ctx, evt.HabitID, current); err != nil {
 		n.log.WarnContext(ctx, "notifier: cache streak", "err", err)

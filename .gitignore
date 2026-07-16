@@ -1,7 +1,25 @@
 /bin/
+# Собранные бинарники сервисов (go build -o <name> ./cmd/<name>)
+/api
+/bot
+/notifier
+/pulse-api
+/pulse-bot
+/pulse-notifier
+# env: игнорируем всё, кроме шаблона
 .env
+.env.*
+!.env.example
+!.env.prod.example
+*.bak
+*.bak.*
+bot-go-tmp-*
 .idea
 private.pem
+*.pem
+# SSH-ключ Storage Box для бэкапов (кроме .gitkeep):
+/deploy/backup/keys/*
+!/deploy/backup/keys/.gitkeep
 .DS_Store
 # gwgen-артефакты и собранный KrakenD-конфиг — генерируются, не коммитим
 /gateway/krakend.generated.json

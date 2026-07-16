@@ -1,0 +1,36 @@
+# Caddy — единственный внешний вход Go-контура. Авто-TLS (Let's Encrypt).
+# Домены/почта берутся из env (.env.prod): DOMAIN_API, DOMAIN_TG, ACME_EMAIL.
+# Внутренние сервисы (krakend/pulse-bot) слушают по HTTP в сети compose;
+# TLS терминирует Caddy здесь.
+
+{
+	email {$ACME_EMAIL}
+	# Раскомментируй для отладки выпуска сертификатов на staging-ACME:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+# ── API-гейтвей (KrakenD) ────────────────────────────────────────────────────
+{$DOMAIN_API} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy krakend:8090
+}
+
+# ── Telegram webhook (ТОЛЬКО в webhook-режиме) ───────────────────────────────
+# Если бот в long-polling (PULSE_TG_WEBHOOK_URL пуст) — удали этот блок и
+# переменную DOMAIN_TG. Наружу открыт только путь /tg/webhook, остальное — 404.
+{$DOMAIN_TG} {
+	encode zstd gzip
+	handle /tg/webhook {
+		reverse_proxy pulse-bot:8443
+	}
+	handle {
+		respond "not found" 404
+	}
+}

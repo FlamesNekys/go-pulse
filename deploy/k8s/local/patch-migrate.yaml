@@ -1,0 +1,16 @@
+# Локальные правки Job миграций:
+#  - больше попыток: Job может стартовать раньше, чем postgres прогреется;
+#  - runAsNonRoot отключаем: образ arigaio/atlas запускается от root, а базовый
+#    манифест требует nonroot (в проде миграции гоняются иначе). Для локального
+#    прогона ослабляем.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pulse-migrate-v1-0-0
+  namespace: pulse
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: false

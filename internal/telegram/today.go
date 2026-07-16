@@ -320,10 +320,10 @@ func todayText(card todayCard, date string, lang Lang) string {
 	b.WriteString("\n<code>")
 	b.WriteString(tr(lang, keyWeekTag) + " " + weekSpark(card.week, total))
 	b.WriteString("</code>\n\n<i>")
-	switch {
-	case done == total:
+	switch done {
+	case total:
 		b.WriteString(tr(lang, keyPulseFull))
-	case done == 0:
+	case 0:
 		b.WriteString(tr(lang, keyPulseNone))
 	default:
 		b.WriteString(tr(lang, keyPulseSome, total-done))

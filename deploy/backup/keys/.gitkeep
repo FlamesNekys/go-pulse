@@ -1,0 +1,2 @@
+# Сюда положи приватный SSH-ключ Hetzner Storage Box: sb_key (chmod 600).
+# Сам ключ НЕ коммитится (см. .gitignore). Нужен только при SB_ENABLED=true.

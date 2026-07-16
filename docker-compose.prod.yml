@@ -1,0 +1,193 @@
+# PROD-стек Pulse на одном VPS (Hetzner CX32). Данные — self-hosted, persistent.
+# Запуск:
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml pull
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+# --env-file обязателен: из него берутся и подстановки ${...}, и env контейнеров.
+# Образы api/notifier/bot тянутся из GHCR (собирает CI). Внешний вход — только
+# Caddy (:80/:443) → KrakenD/бот. Postgres/Redis/Kafka портов наружу не имеют.
+
+x-app-env: &app-env
+  env_file: [.env.prod]
+
+services:
+  # ── init: self-signed TLS-cert для Postgres (sslmode=require в prod) ────────
+  pg-init:
+    image: alpine:3.20
+    command:
+      - sh
+      - -ceu
+      - |
+        if [ ! -f /certs/server.key ]; then
+          apk add --no-cache openssl >/dev/null
+          openssl req -new -x509 -days 3650 -nodes -text \
+            -subj "/CN=pulse-postgres" \
+            -keyout /certs/server.key -out /certs/server.crt
+          chmod 600 /certs/server.key
+          chown 70:70 /certs/server.key /certs/server.crt
+          echo "pg-init: cert создан"
+        else
+          echo "pg-init: cert уже есть — пропуск"
+        fi
+    volumes:
+      - pgcerts:/certs
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    <<: *app-env
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgcerts:/certs:ro
+    depends_on:
+      pg-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-pulse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    <<: *app-env
+    # requirepass из env + AOF-персистентность
+    command: ["sh", "-ceu", "exec redis-server --requirepass \"$$PULSE_REDIS_PASSWORD\" --appendonly yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$PULSE_REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:4.0.2
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      # Только внутренняя сеть compose — наружу Kafka не публикуется.
+      KAFKA_LISTENERS: "CONTROLLER://:9093,DOCKER://:9094"
+      KAFKA_ADVERTISED_LISTENERS: "DOCKER://kafka:9094"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,DOCKER:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "DOCKER"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+      # heap cap на 8 GB VPS (из .env.prod)
+      KAFKA_HEAP_OPTS: "${KAFKA_HEAP_OPTS:--Xmx1g -Xms512m}"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9094 >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ── миграции Postgres (Atlas) — гейт перед api/notifier ────────────────────
+  migrate:
+    image: arigaio/atlas:1.2.3-alpine
+    <<: *app-env
+    command: >
+      migrate apply
+      --dir file:///migrations
+      --url "$${PULSE_PG_DSN}"
+    volumes:
+      - ./migrations:/migrations:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  pulse-api:
+    image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-api:${TAG:-latest}
+    <<: *app-env
+    expose: ["8080"] # только внутренняя сеть; /healthz,/readyz для проб доступны на :8080
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    # Docker-healthcheck не задаём: образ distroless (нет shell/curl для self-check).
+    # Liveness/readiness делает KrakenD/Caddy сверху + HTTP /healthz,/readyz.
+    restart: unless-stopped
+
+  pulse-notifier:
+    image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-notifier:${TAG:-latest}
+    <<: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  pulse-bot:
+    image: ${REGISTRY:-ghcr.io/flamesnekys}/pulse-bot:${TAG:-latest}
+    <<: *app-env
+    expose: ["8443"] # webhook-листенер за Caddy (TLS терминирует Caddy)
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+    restart: unless-stopped
+
+  # ── KrakenD: внутренний (за Caddy). Конфиг генерит CI (GW_CORS=prod-домен). ─
+  krakend:
+    image: krakend:2.13.7
+    command: ["run", "-c", "/etc/krakend/krakend.json"]
+    volumes:
+      - ./gateway/krakend.json:/etc/krakend/krakend.json:ro
+    expose: ["8090"]
+    depends_on: [pulse-api]
+    restart: unless-stopped
+
+  # ── Caddy: единственный внешний вход, авто-TLS (Let's Encrypt) ─────────────
+  caddy:
+    image: caddy:2-alpine
+    <<: *app-env
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/edge/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [krakend, pulse-bot]
+    restart: unless-stopped
+
+  # ── Бэкапы Postgres → R2 (+ опц. Hetzner Storage Box), с ротацией ──────────
+  backup:
+    build: { context: ./deploy/backup }
+    <<: *app-env
+    volumes:
+      - pgbackups:/backups
+      # SSH-ключ для Hetzner Storage Box (только если SB_ENABLED=true):
+      # положи приватный ключ в deploy/backup/keys/sb_key (chmod 600).
+      - ./deploy/backup/keys:/keys:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
+  pgcerts: {}
+  redisdata: {}
+  kafkadata: {}
+  pgbackups: {}
+  caddydata: {}
+  caddyconfig: {}
