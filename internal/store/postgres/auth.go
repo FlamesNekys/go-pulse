@@ -108,8 +108,16 @@ func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) 
 	}
 	if res.RowsAffected == 0 {
 		if createdNew {
-			// наш только что созданный аккаунт остался без identity — убираем
-			_ = db.Where("id = ?", owner.ID).Delete(&userModel{}).Error
+			// Наш только что созданный аккаунт мог остаться без identity — убираем его.
+			// Но при верифицированном email несколько гонщиков перечитывают ОДНОГО
+			// канонического владельца (uniq_users_email), и победитель identity
+			// привязался именно к нему. Поэтому удаляем ТОЛЬКО user'а без единой
+			// identity — иначе снесли бы владельца победившей identity, осиротив её
+			// («read identity owner: record not found» у остальных гонщиков).
+			_ = db.Where(
+				"id = ? AND NOT EXISTS (SELECT 1 FROM identities WHERE identities.user_id = users.id)",
+				owner.ID,
+			).Delete(&userModel{}).Error
 		}
 		u, ok, err := r.userByIdentity(ctx, c, now)
 		if err != nil {

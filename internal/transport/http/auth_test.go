@@ -66,7 +66,7 @@ func req(t *testing.T, api *API, method, target string, headers map[string]strin
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
-	r := httptest.NewRequest(method, target, rd)
+	r := httptest.NewRequestWithContext(t.Context(), method, target, rd)
 	for k, v := range headers {
 		r.Header.Set(k, v)
 	}

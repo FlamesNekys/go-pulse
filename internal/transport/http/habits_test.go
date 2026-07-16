@@ -70,9 +70,9 @@ func do(t *testing.T, api *API, method, target, uid, body string) *httptest.Resp
 	t.Helper()
 	var r *http.Request
 	if body == "" {
-		r = httptest.NewRequest(method, target, nil)
+		r = httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	} else {
-		r = httptest.NewRequest(method, target, strings.NewReader(body))
+		r = httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 	}
 	if uid != "" {
