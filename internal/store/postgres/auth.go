@@ -56,7 +56,7 @@ var errResolveRace = errors.New("auth: resolve identity race")
 // Гонки решаются уникальными индексами + перечитыванием победителя (не одной
 // транзакцией: unique violation внутри tx оставил бы её aborted). Транзиентный
 // промах перечитывания → errResolveRace → ретрай с коротким бэкоффом. Осиротевшего
-// user'а (проигрыш на шаге identity при email='') НЕ удаляем: гонка удаления
+// user'а (проигрыш на шаге identity при email=”) НЕ удаляем: гонка удаления
 // сносила общего владельца победившей identity. Пустые аккаунты без identity
 // безвредны (в них нельзя войти) и подчищаются отдельным sweeper'ом при нужде.
 func (r *AuthRepo) ResolveIdentity(ctx context.Context, c domain.IdentityClaim) (domain.User, error) {
